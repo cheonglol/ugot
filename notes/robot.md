@@ -188,3 +188,41 @@ chassis sits on carpet once supported. Yaw drifts slowly, about +0.05 per move.
   for "something moved": 5.0.
 - Edge maps are worse than normalised grey (7.8 vs 1.8), because exposure change
   moves every edge.
+
+## Owner's naming, 2026-12-08
+
+- **5x** = neck, a five-joint arm (51, 52, 53, 54, 55).
+- **6x** = wheel (61), which reports as both servo and motor.
+- 21 = the joint with the strongest measured body authority.
+- 31 = the motor that drives and yaws the robot.
+
+## Ground contact, from the fire sequence
+
+Ran `scripts/fire.py` while `scripts/telemetry.py` recorded at 4 Hz for 136 s.
+Slopes were fitted from intervals where only one joint moved:
+
+| Joint | dPitch/dθ | dRoll/dθ | clean moves | Reading |
+|---|---|---|---|---|
+| 53 | +1.09 | +0.93 | 5 | presses the ground, lifts the chassis |
+| 51 | +0.76 | +0.86 | 8 | coupled, weaker |
+| 52 | -0.27 | -0.16 | 45 | small but consistent |
+| 54 | 0.00 | 0.00 | 27 | 27 clean moves, no chassis response: in the air |
+| 55 | +0.01 | -0.02 | 16 | in the air |
+| 21 | +0.02 | -0.01 | 15 | inert in this stance |
+| 61 | 0.00 | 0.00 | 2 | wheel, unloaded |
+
+At t = 33 s the command for joint 53 at +6 degrees drove the chassis from -1.0 to
+-43.9 pitch and -41.6 roll, then it returned to -1.0 when the arm released. That
+is the arm finding the floor and lifting the body: the only ground contact in the
+run. 54 and 55 swing freely, so they never touch.
+
+Zero slope across many clean moves is proof of "in the air", not of a broken joint:
+the servo tracked its angle and the chassis did not react.
+
+## Telemetry server
+
+`scripts/telemetry.py <addr> <port>` serves `http://localhost:8765/`: live chart of
+pitch, roll, yaw, every servo angle and motor speed at 4 Hz, plus `/data`, `/csv`
+and `/mark?name=...`. One poller thread owns the gRPC connection; HTTP handlers only
+read the buffer. Every run is saved to `runs/telemetry-<stamp>.csv`, which is
+gitignored.
