@@ -36,6 +36,10 @@ RATE = 8.0
 REFRESH = 15.0
 DEADMAN = 0.6
 DRIVE_MOTORS = {"l": 31, "r": 51}
+# Both motors are wired mirrored on this build: forward commands drove the robot
+# backwards and turning was reversed. Values here are the server-side polarity,
+# so a client sending +speed means "that side forward".
+DRIVE_INVERT = {"l": -1, "r": -1}
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(HERE, "runs")
@@ -142,8 +146,8 @@ def poller():
             want = (l, r) if age <= DEADMAN else (0, 0)
             if want != drive["applied"]:
                 try:
-                    bot.turn_motor_speed(DRIVE_MOTORS["l"], int(want[0]))
-                    bot.turn_motor_speed(DRIVE_MOTORS["r"], int(want[1]))
+                    bot.turn_motor_speed(DRIVE_MOTORS["l"], int(want[0] * DRIVE_INVERT["l"]))
+                    bot.turn_motor_speed(DRIVE_MOTORS["r"], int(want[1] * DRIVE_INVERT["r"]))
                 except Exception:
                     pass
                 drive["applied"] = want
