@@ -83,3 +83,33 @@ therefore converges to about 1 degree and no further.
 
 Roll of about 2 deg is not addressable: no joint that holds position changes it,
 so it comes from how the chassis sits, not from a servo angle.
+
+## Why it cannot be leveled in software
+
+Swept joint 61 from -9 to +12 in 3 degree steps and recorded the IMU:
+
+| angle | pitch | roll |
+|---|---|---|
+| -9 | -1.12 | -2.06 |
+| -6 | -1.09 | -2.07 |
+| -3 | -1.17 | -2.06 |
+| 0 | -1.71 | -1.92 |
+| +3 | -6.38 | -4.62 |
+| +6 | -9.04 | -6.10 |
+| +12 | -10.67 | -6.30 |
+
+Below -3 the joint is against its stop and the attitude does not move. Above 0
+the nose dives about 5 degrees in three degrees of travel. The curve goes from
+-1.1 to -6.4 and **never crosses zero**, so no joint angle makes the IMU read
+level. Best achievable is about -1.1 pitch, -2.0 roll.
+
+Two explanations remain, and a yaw test separates them:
+
+- the surface is tilted, in which case the robot is right and the IMU is honest;
+- the assembly or the IMU mount sits at an offset, in which case the fix is
+  mechanical: re-seat the lift arm one spline, or shim one side.
+
+Rotating the robot 180 degrees about vertical in place tells them apart: a
+table tilt inverts the pitch and roll signs, a fixed offset keeps them.
+
+Pose frozen at joint 61 = -9: pitch -1.15, roll -1.96.
