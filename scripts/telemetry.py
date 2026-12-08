@@ -55,6 +55,7 @@ drive = {"l": 0, "r": 0, "t": 0.0, "applied": (0, 0)}
 jog = {}            # joint id -> dict(target, ts, v, sent)
 goal = {}           # joint id -> [target angle, timestamp] for /neutral
 spin = {"m": None, "s": 0, "until": 0.0}   # one-motor test pulse
+clamp = {"cmd": None, "status": None}      # "close" or "open", applied by the poller
 # Arm motion shaping. A servo that is idle ramps up instead of snapping to full
 # speed; a joint already moving fast ignores a sudden reversal that arrives
 # inside GRACE, because that is usually a late packet rather than a real command.
@@ -163,11 +164,28 @@ def poller():
             age = time.time() - ts
             want = (l, r) if age <= DEADMAN else (0, 0)
             if want != drive["applied"]:
+                L, R = want
+                lin = (L + R) / 2.0            # forward
+                ang = (R - L) / 2.0            # turn
                 try:
-                    bot.turn_motor_speed(DRIVE_MOTORS["l"], int(want[0] * DRIVE_INVERT["l"]))
-                    bot.turn_motor_speed(DRIVE_MOTORS["r"], int(want[1] * DRIVE_INVERT["r"]))
+                    if lin == 0 and ang == 0:
+                        bot.stop_chassis()
+                    elif abs(lin) >= abs(ang):
+                        # documented form call: wheel-legged robot, direction 0 fwd 1 back
+                        bot.wheelleg_move_turn(0 if lin > 0 else 1,
+                                               max(5, min(80, abs(int(lin)))),
+                                               2 if ang >= 0 else 3,
+                                               max(5, min(80, abs(int(ang)) or 5)))
+                    else:
+                        bot.wheelleg_turn_speed(2 if ang > 0 else 3,
+                                                max(5, min(80, abs(int(ang)))))
                 except Exception:
-                    pass
+                    # fall back to raw motor speeds if the form call fails
+                    try:
+                        bot.turn_motor_speed(DRIVE_MOTORS["l"], int(L * DRIVE_INVERT["l"]))
+                        bot.turn_motor_speed(DRIVE_MOTORS["r"], int(R * DRIVE_INVERT["r"]))
+                    except Exception:
+                        pass
                 drive["applied"] = want
                 rec["cmd"] = want
 
@@ -204,6 +222,24 @@ def poller():
                     d["sent"] = sent
                 with lock:
                     jog[j].update(v=v, sent=d["sent"])
+
+            # clamp: real open/close on the Clamp device, not a servo angle
+            with lock:
+                c = clamp["cmd"]
+            if c:
+                try:
+                    if c == "close":
+                        bot.mechanical_clamp_close()
+                    else:
+                        bot.mechanical_clamp_release()
+                    time.sleep(0.2)
+                    with lock:
+                        clamp["status"] = bot.mechanical_get_clamp_status()
+                        clamp["cmd"] = None
+                except Exception as e:
+                    with lock:
+                        clamp["cmd"] = None
+                        clamp["status"] = "error: " + str(e)[:60]
 
             # one-motor test pulse: spin m at s until "until", then stop
             with lock:
@@ -429,8 +465,8 @@ const DEF=[
   {ids:[62,63], key:'s', dir:-1, speed:20},
   {ids:[61],    key:'a', dir: 1, speed:18},
   {ids:[61],    key:'d', dir:-1, speed:18},
-  {ids:[64],    key:' ', dir: 1, speed:20},
-  {ids:[64],    key:'Control', dir:-1, speed:20},
+  {clamp:'close', key:' ', dir: 1, speed:20},
+  {clamp:'open',  key:'Control', dir:-1, speed:20},
   {ids:[],      key:'n', dir: 1, speed:30, home:true}
 ];
 let bind=JSON.parse(localStorage.getItem('ugot.bind3')||'null')||DEF;
@@ -442,7 +478,7 @@ function buildBind(){
   const host=document.getElementById('bind');
   host.innerHTML='<div class="ptitle" style="margin-top:12px">bindings <span style="color:#555">(click a key to rebind)</span></div>';
   bind.forEach((b,i)=>{
-    const label = b.home ? 'home' : ('s'+b.ids.join('+'));
+    const label = b.home ? 'home' : (b.clamp ? ('clamp '+b.clamp) : ('s'+b.ids.join('+')));
     const row=document.createElement('div');
     row.className='row'; row.style.marginTop='4px'; row.style.alignItems='center';
     row.innerHTML=`<span style="min-width:46px">${label}</span>
@@ -477,13 +513,14 @@ document.addEventListener('keydown',e=>{
     if(b.key && b.key===e.key){
       e.preventDefault();
       if(b.home){ fetch('/neutral').catch(()=>{}); return; }
+      if(b.clamp){ fetch(`/clamp?state=${b.clamp}`).catch(()=>{}); return; }
       b.ids.forEach(id=>setJog(id,true,b.dir*b.speed));
     }
   });
 });
 document.addEventListener('keyup',e=>{
   bind.forEach(b=>{
-    if(b.key && b.key===e.key && !b.home){
+    if(b.key && b.key===e.key && !b.home && !b.clamp){
       e.preventDefault();
       b.ids.forEach(id=>setJog(id,false,0));
     }
@@ -561,6 +598,13 @@ class H(BaseHTTPRequestHandler):
                         cur["ts"] = nowt
                         cur["chg"] = nowt
             self._send(200, json.dumps({"j": j, "s": s, "ignored": ignore}).encode())
+        elif u.path == "/clamp":
+            state = (q.get("state") or ["status"])[0]
+            with lock:
+                if state in ("close", "open"):
+                    clamp["cmd"] = state
+                st = clamp["status"]
+            self._send(200, json.dumps({"queued": state, "status": st}).encode())
         elif u.path == "/spin":
             try:
                 m = int(float(q.get("m", ["0"])[0]))

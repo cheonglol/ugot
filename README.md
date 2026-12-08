@@ -252,3 +252,30 @@ never sending less than 16, because the servos ignore anything lower.
 
 Speeds default to 18-20 now. At 30 a held key moved joint 62 by 109 degrees in
 about half a second, which is too fast to aim.
+
+## The form APIs, and why they do nothing yet
+
+`docs/sdk-api.md` indexes all 161 public SDK methods, extracted with `inspect` from
+the installed package. The important discovery: the SDK has a full API per robot
+form, and this machine is a wheel-legged robot.
+
+| Family | Methods | Examples |
+|---|---|---|
+| wheelleg | 11 | `wheelleg_move_speed(direction, speed)`, `wheelleg_move_turn(...)`, `wheelleg_set_chassis_height(h)`, `wheelleg_start_balancing()` |
+| mecanum | 10 | `mecanum_move_xyz(x, y, z)` |
+| balance | 9 | `balance_start_balancing()` |
+| spider / dog / transform | 7 / 10 / 11 | per-form movement |
+| mechanical | 7 | `mechanical_move_axis(r, h, theta, duration)`, clamp open/close |
+| clamp | 3 | `mechanical_clamp_close()`, `mechanical_clamp_release()`, status |
+
+Measured: `wheelleg_move_speed(0, 20)` for 1.2 s moved the robot 0.2 cm.
+`model_common_move` moved it 0 cm. Raw motor and servo commands do move it.
+
+There is no SDK call to select the form. The form is chosen on the robot's own
+screen at boot, by swiping to a model and tapping it. Until a wheel-legged model is
+selected there, the form calls are accepted and ignored. That single fact explains
+every "documented call does nothing" result in this log.
+
+So the order is: select the wheel-leg model on the robot, then drive with
+`wheelleg_move_turn`. The webapp already sends those calls and falls back to raw
+motor speeds only if they raise.
