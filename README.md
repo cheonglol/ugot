@@ -72,7 +72,19 @@ ugot/
   erxh101/
     spec.md                                       full spec, transcribed from the PDF
     refs/ugot-basic-kit-ERXH101-specification.pdf official UBTECH sheet, unmodified
+  programs/                                       Python for the robot, ordered by test
+    01_hello.py                                   what the controller sees on the bus
+    02_servos.py                                  jog each servo, read the angle
+    03_motors.py                                  spin each motor, read the speed
+    04_sensors.py                                 IMU axes and TOF distance
+  scripts/
+    probe.py                                      laptop-side LAN scan and state dump
+  .venv/                                          local, gitignored
 ```
+
+Open `programs/` in the uPython editor with **File → Open from local**. Code run
+that way executes on the robot and addresses `127.0.0.1`; code run from the laptop
+venv addresses the robot's LAN IP. Details in `programs/README.md`.
 
 ## Source
 
