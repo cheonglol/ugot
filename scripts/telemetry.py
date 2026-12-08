@@ -285,7 +285,9 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>UGOT drive</ti
 </style></head><body>
 <h1>UGOT_0638 <span style="color:#777">drive</span></h1>
 <div class="top">
-  <div class="cam"><img id="cam" src="/stream" alt="camera"></div>
+  <div class="cam"><img id="cam" src="/stream" alt="camera">
+    <div class="row" id="camstat" style="font-size:12px;color:#888">camera: connecting...</div>
+  </div>
   <div class="pad">
     <div class="keys">
       <span class="sp"></span><button data-k="up">&#9650;</button><span class="sp"></span>
@@ -406,8 +408,23 @@ function drawPanel(p){
   document.getElementById('lg-'+p.id).innerHTML=ks.map((k,idx)=>
     `<span><span class="sw" style="background:${COLORS[idx%COLORS.length]}"></span>${k} <b>${lt[k]??'—'}</b></span>`).join('');
 }
+let camLast=null, camTicks=0, camDead=false, snapTimer=null;
+function startSnapshot(){
+  if(snapTimer) return;
+  camDead=true;
+  snapTimer=setInterval(()=>{
+    document.getElementById('cam').src='/snap.jpg?t='+Date.now();
+  },180);
+}
+document.getElementById('cam').addEventListener('error',()=>{ startSnapshot(); });
+function camHealth(j){
+  const el=document.getElementById('camstat');
+  if(camDead){ el.textContent='camera: snapshot mode (MJPEG failed)'; return; }
+  if(j.cam_t===undefined){ el.textContent='camera: no frames from robot'; return; }
+  if(camLast===null || j.cam_t!==camLast){ camTicks++; camLast=j.cam_t; el.textContent='camera: live ('+Math.max(1,camTicks)+' updates)'; }
+}
 function load(){
-  fetch('/data').then(r=>r.json()).then(j=>{
+  fetch('/data').then(r=>r.json()).then(j=>{ camHealth(j);
     data=j; PANELS.forEach(drawPanel);
     const lt=last();
     if(lt) document.getElementById('stat').innerHTML=
@@ -524,6 +541,18 @@ class H(BaseHTTPRequestHandler):
                     time.sleep(1.0 / RATE)
             except (BrokenPipeError, ConnectionResetError):
                 pass
+        elif u.path == "/snap.jpg":
+            with lock:
+                data = jpeg["bytes"]
+            if not data:
+                self._send(503, b'{"error":"no frame"}')
+            else:
+                self.send_response(200)
+                self.send_header("Content-Type", "image/jpeg")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
         elif u.path == "/drive":
             with lock:
                 drive["l"] = max(-140, min(140, int(float(q.get("l", ["0"])[0]))))
@@ -603,7 +632,8 @@ class H(BaseHTTPRequestHandler):
         elif u.path == "/data":
             with lock:
                 payload = {"samples": list(buf), "marks": list(marks),
-                           "devices": {k: sorted(v) for k, v in devices.items()}}
+                           "devices": {k: sorted(v) for k, v in devices.items()},
+                           "cam_t": round(jpeg["t"], 2)}
             self._send(200, json.dumps(payload).encode())
         elif u.path == "/mark":
             name = (q.get("name") or ["mark"])[0]
