@@ -132,3 +132,24 @@ Learned the hard way on this machine, keep them:
 6. **Trust the read-back over the command.** `read_servo_angle` matched the
    command exactly every time; when it does not, the joint is stalled or the ID
    is wrong.
+
+## Watching the robot
+
+```bash
+.venv/bin/python scripts/telemetry.py 192.168.100.46 8765   # live server
+```
+
+Open <http://localhost:8765/>. The legend under the chart carries live values for
+pitch, roll, yaw and the selected servo; the chips above it switch which servo the
+red line follows. Only pitch and roll use the printed axis: yaw and the servo are
+scaled to their own ranges so they stay visible, which is stated under the legend.
+
+Recordings go to `runs/` (gitignored). Freeze one into the repo with:
+
+```bash
+.venv/bin/python scripts/report.py runs/telemetry-20261208-175428.csv
+```
+
+That writes a self-contained `docs/telemetry-<stamp>.html` — same chart, no server,
+opens from disk years later. `docs/telemetry-20261208-175906.html` is the first fire
+sequence, the run where neck joint 53 lifted the chassis 44 degrees.

@@ -88,15 +88,30 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>UGOT telemetry
  .row{display:flex;gap:16px;flex-wrap:wrap;margin-top:8px}
  .k{color:#888}
  .v{font-variant-numeric:tabular-nums}
- .sw{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
+ .sw{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:middle}
+ .chip{background:#1f1f1f;border:1px solid #2e2e2e;color:#bbb;border-radius:14px;padding:3px 10px;
+       font-size:12px;cursor:pointer}
+ .chip[aria-pressed="true"]{background:#2a3a4d;border-color:#4ea1ff;color:#e8f1ff}
+ .legend{display:flex;gap:18px;flex-wrap:wrap;font-size:12px;color:#9aa0a6;margin-top:6px}
+ .legend b{color:#ddd;font-weight:500;font-variant-numeric:tabular-nums}
+ .note{color:#666;font-size:11px;margin-top:2px}
 </style></head><body>
 <h1>UGOT_0638 <span class="k">live, 4 Hz</span></h1>
+<div class="row" id="chips"></div>
 <canvas id="c"></canvas>
+<div class="legend" id="legend"></div>
+<div class="note">pitch and roll share the left axis, -15 to +15 degrees. yaw and the servo line are scaled separately; the axis ticks belong to attitude only.</div>
 <div class="row" id="now"></div>
 <script>
 const SERVOS=[21,51,52,53,54,55,61], COL=["#4ea1ff","#ff9f40","#43d17a","#e35d6a","#b07cff","#22d3ee","#f6d365"];
 let sel=21, data=null;
 const c=document.getElementById('c'), x=c.getContext('2d');
+function chips(){
+  const box=document.getElementById('chips');
+  box.innerHTML='<span class="k" style="align-self:center">servo line:</span>'+
+    SERVOS.map(s=>`<button class="chip" data-sid="${s}" aria-pressed="${s===sel}">${s}</button>`).join('');
+  box.querySelectorAll('button').forEach(b=>b.onclick=()=>{sel=+b.dataset.sid;chips();draw();});
+}
 function draw(){
   if(!data) return;
   const d=data.samples, W=c.clientWidth, H=c.clientHeight;
@@ -123,12 +138,18 @@ function draw(){
   x.setLineDash([]);
   x.fillStyle='#888'; x.fillText('yaw and servo are scaled to their own ranges', 6, H-6);
   const last=d[d.length-1];
+  document.getElementById('legend').innerHTML =
+    [['pitch','#4ea1ff'],['roll','#ff9f40']].map(([k,col])=>
+      `<span><span class="sw" style="background:${col}"></span>${k} <b>${(last[k]??0).toFixed(2)}°</b></span>`).join('')
+    + `<span><span class="sw" style="background:#43d17a"></span>yaw <b>${(last.yaw??0).toFixed(1)}°</b> <span style="color:#666">dashed, own scale</span></span>`
+    + `<span><span class="sw" style="background:#e35d6a"></span>servo ${sel} <b>${last['s'+sel]??'—'}°</b> <span style="color:#666">own scale</span></span>`;
   document.getElementById('now').innerHTML =
-    ['pitch','roll','yaw'].map(k=>`<span><span class="sw" style="background:${{pitch:'#4ea1ff',roll:'#ff9f40',yaw:'#43d17a'}[k]}"></span><span class="k">${k}</span> <span class="v">${last[k]}</span></span>`).join('')
-    + `<span class="k">servo ${sel}</span> <span class="v">${last['s'+sel]}</span>`;
+    SERVOS.map(s=>`<span class="k">s${s} <span class="v" style="color:#ddd">${last['s'+s]??'—'}</span></span>`).join('')
+    + '<span class="k">m31 <span class="v" style="color:#ddd">'+((last.m31)??'—')+'</span></span>'
+    + '<span class="k">m61 <span class="v" style="color:#ddd">'+((last.m61)??'—')+'</span></span>';
 }
 function load(){ fetch('/data').then(r=>r.json()).then(j=>{data=j;draw()}).catch(()=>{}); }
-setInterval(load, 350); load();
+chips(); setInterval(load, 350); load();
 </script></body></html>"""
 
 
