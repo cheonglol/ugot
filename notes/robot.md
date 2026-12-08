@@ -354,3 +354,39 @@ Given that, direction is a live preference rather than a fact to compute. The pa
 now carries **flip direction** and **swap L/R** toggles, persisted in
 localStorage, so the correct sign can be set by watching the robot instead of
 guessing at it from numbers.
+
+## Neutral routine, fixed
+
+First version moved all four arm joints in parallel with a proportional speed and
+re-sent it every 125 ms. On a chain that is unstable: each joint changes its
+neighbour's load, so they chased each other and joint 61 overshot its target by
+170 degrees before reversing.
+
+Rewrite: one joint at a time, base outward, pulse 90 ms at speed limited to 28,
+stop and settle 120 ms, tolerance 3 degrees, abandon a joint after 40 attempts.
+
+Run of 2026-12-08 19:45, start to finish in 12 s:
+
+| Joint | Start | Target | Final |
+|---|---|---|---|
+| 61 | -95 | -60 | -60 |
+| 62 | -171 | -47 | -47 |
+| 63 | 149 | 113 | 113 |
+| 64 | 72 | 78 | 81 |
+
+Attitude went from -0.25/0.08 to +1.7/-1.4, peaking at +4.9/-3.6 mid-move. No
+runaway, no reversal.
+
+## Third motor on port 4
+
+The bus now reports motors 31, 41 and 51. One second at 45 each:
+
+| Motor | dyaw | distance change |
+|---|---|---|
+| 31 | +0.01 | +0.1 cm |
+| 41 | +3.42 | +0.1 cm |
+| 51 | +0.14 | -0.2 cm |
+
+Motor 41 is the one that turns the machine now. None of them translate: the
+distance sensor moves 0.2 cm at most, so the wheels are still slipping rather
+than gripping.

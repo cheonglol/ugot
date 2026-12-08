@@ -197,42 +197,43 @@ def poller():
                 with lock:
                     jog[j].update(v=v, sent=d["sent"])
 
-            # position goals: drive each joint towards an angle and hold it
+            # position goal: one joint at a time, small pulses, settle between.
+            # Driving several at once made the chain chase itself (61 overshot by
+            # 170 degrees), because each joint changes its neighbour's load.
             with lock:
-                gid = list(goal.keys())
-            for j in gid:
-                with lock:
-                    g = goal.get(j)
-                if not g:
-                    continue
-                tgt, ts = g
+                pending = goal.get("queue")
+            if pending:
+                j = pending[0]
+                tgt = goal["targets"][j]
                 cur = rec.get("s%d" % j)
                 if cur is None:
-                    continue
-                if (nowt - ts) > 12.0:
                     with lock:
-                        goal.pop(j, None)
-                    try:
-                        bot.stop_servo(int(j), lock=True)
-                    except Exception:
-                        pass
-                    continue
-                err = tgt - cur
-                if abs(err) <= 2.0:
-                    with lock:
-                        goal.pop(j, None)
-                    try:
-                        bot.stop_servo(int(j), lock=True)
-                    except Exception:
-                        pass
-                    continue
-                sp = int(max(-45, min(45, err * 2.5)))
-                if abs(sp) < JOG_KICK:
-                    sp = JOG_KICK if sp > 0 else -JOG_KICK
-                try:
-                    bot.turn_servo_speed(int(j), sp)
-                except Exception:
-                    pass
+                        pending.pop(0)
+                else:
+                    err = tgt - cur
+                    if abs(err) <= 3.0 or goal.get("settle", 0) > 40:
+                        with lock:
+                            pending.pop(0)
+                            goal["settle"] = 0
+                        try:
+                            bot.turn_servo_speed(int(j), 0)
+                            bot.stop_servo(int(j), lock=True)
+                        except Exception:
+                            pass
+                    else:
+                        with lock:
+                            goal["settle"] = goal.get("settle", 0) + 1
+                        speed = int(max(-28, min(28, err * 1.2)))
+                        if abs(speed) < 14:
+                            speed = 14 if speed > 0 else -14
+                        try:
+                            bot.turn_servo_speed(int(j), speed)
+                            time.sleep(0.09)
+                            bot.turn_servo_speed(int(j), 0)
+                            bot.stop_servo(int(j), lock=True)
+                        except Exception:
+                            pass
+                        time.sleep(0.12)
 
             with lock:
                 buf.append(rec)
@@ -540,10 +541,14 @@ class H(BaseHTTPRequestHandler):
             except Exception as e:
                 self._send(500, json.dumps({"error": str(e)}).encode())
                 return
-            arm = pose.get("arm") or {}
+            arm = {int(k): float(v) for k, v in (pose.get("arm") or {}).items()}
+            # outside in: base first, then outward, so each joint settles unloaded
+            order = sorted(arm.keys())
             with lock:
-                for k, v in arm.items():
-                    goal[int(k)] = [float(v), time.time()]
+                goal.clear()
+                goal["targets"] = arm
+                goal["queue"] = order
+                goal["settle"] = 0
             self._send(200, json.dumps({"goal": arm}).encode())
         elif u.path == "/stop":
             with lock:
