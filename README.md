@@ -233,3 +233,22 @@ left the chassis at -0.5 pitch.
 
 Panels live in their own scroll box now (44 vh) rather than pushing the page, so
 the camera and the pad stay on screen while you scroll the graphs.
+
+### Key map (defaults)
+
+| Key | Servos | Meaning |
+|---|---|---|
+| w / s | 62 + 63 together | arm up / down, both joints move as one |
+| a / d | 61 | rotate the neck |
+| space | 64 | vice grip close |
+| ctrl | 64 | release |
+| n | all four | drive to the neutral pose |
+| arrows | motors | movement |
+
+A binding can hold more than one servo: the add box takes `62+63`, and every key
+in that row drives all of them with the same direction and speed. A held key
+jogs at the row's slider speed, ramping from zero at 190 units per second and
+never sending less than 16, because the servos ignore anything lower.
+
+Speeds default to 18-20 now. At 30 a held key moved joint 62 by 109 degrees in
+about half a second, which is too fast to aim.

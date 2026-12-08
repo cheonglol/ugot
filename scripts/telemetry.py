@@ -416,46 +416,46 @@ function load(){
       (lt.d11!==undefined?`distance <b>${lt.d11} cm</b>`:'');
   }).catch(()=>{});
 }
-/* ---- servo bindings: WASD drives the arm, click a chip to rebind ---- */
+/* ---- bindings: a key can drive several servos at once ---- */
 const DEF=[
-  {id:62,key:'w',dir: 1,speed:30},
-  {id:62,key:'s',dir:-1,speed:30},
-  {id:63,key:'a',dir: 1,speed:30},
-  {id:63,key:'d',dir:-1,speed:30},
-  {id:64,key:' ',dir: 1,speed:30},
-  {id:61,key:'Control',dir:1,speed:30},
-  {id:'neutral',key:'n',dir:1,speed:30}
+  {ids:[62,63], key:'w', dir: 1, speed:20},
+  {ids:[62,63], key:'s', dir:-1, speed:20},
+  {ids:[61],    key:'a', dir: 1, speed:18},
+  {ids:[61],    key:'d', dir:-1, speed:18},
+  {ids:[64],    key:' ', dir: 1, speed:20},
+  {ids:[64],    key:'Control', dir:-1, speed:20},
+  {ids:[],      key:'n', dir: 1, speed:30, home:true}
 ];
-let bind=JSON.parse(localStorage.getItem('ugot.bind2')||'null')||DEF;
+let bind=JSON.parse(localStorage.getItem('ugot.bind3')||'null')||DEF;
 let listening=null, jogHeld={};
-function saveBind(){ localStorage.setItem('ugot.bind2',JSON.stringify(bind)); }
+function saveBind(){ localStorage.setItem('ugot.bind3',JSON.stringify(bind)); }
 function keyName(k){ return k===' '?'space':(k==='Control'?'ctrl':k); }
 document.querySelector('.pad').insertAdjacentHTML('beforeend','<div id="bind"></div>');
 function buildBind(){
   const host=document.getElementById('bind');
-  host.innerHTML='<div class="ptitle" style="margin-top:12px">arm bindings <span style="color:#555">(wasd, click to rebind)</span></div>';
+  host.innerHTML='<div class="ptitle" style="margin-top:12px">bindings <span style="color:#555">(click a key to rebind)</span></div>';
   bind.forEach((b,i)=>{
+    const label = b.home ? 'home' : ('s'+b.ids.join('+'));
     const row=document.createElement('div');
     row.className='row'; row.style.marginTop='4px'; row.style.alignItems='center';
-    const label = b.id==='neutral' ? 'home' : ('s'+b.id);
-    row.innerHTML=`<span style="min-width:34px">${label}</span>
-      <button class="chip kb" data-i="${i}" style="min-width:60px">${listening===i?'press a key':keyName(b.key)}</button>
+    row.innerHTML=`<span style="min-width:46px">${label}</span>
+      <button class="chip kb" data-i="${i}" style="min-width:58px">${listening===i?'press a key':keyName(b.key)}</button>
       <button class="chip dir" data-i="${i}" style="min-width:26px">${b.dir>0?'+':'−'}</button>
-      <input class="spd2" data-i="${i}" type="range" min="10" max="60" value="${b.speed}" style="width:56px">
+      <input class="spd2" data-i="${i}" type="range" min="10" max="60" value="${b.speed}" style="width:52px">
       <button class="chip del" data-i="${i}" style="min-width:24px">×</button>`;
     host.appendChild(row);
   });
   const add=document.createElement('div');
   add.className='row'; add.style.marginTop='6px';
-  add.innerHTML='<span style="color:#666">add</span><input id="newid" class="chip" style="width:44px;text-align:center" placeholder="62"><button class="chip" id="addbtn">+</button>';
+  add.innerHTML='<span style="color:#666">ids</span><input id="newid" class="chip" style="width:74px;text-align:center" placeholder="62+63"><button class="chip" id="addbtn">+</button>';
   host.appendChild(add);
   host.querySelectorAll('.kb').forEach(el=>el.onclick=()=>{listening=+el.dataset.i;buildBind();});
   host.querySelectorAll('.dir').forEach(el=>el.onclick=()=>{bind[+el.dataset.i].dir*=-1;saveBind();buildBind();});
   host.querySelectorAll('.spd2').forEach(el=>el.oninput=()=>{bind[+el.dataset.i].speed=+el.value;saveBind();});
   host.querySelectorAll('.del').forEach(el=>el.onclick=()=>{bind.splice(+el.dataset.i,1);saveBind();buildBind();});
   document.getElementById('addbtn').onclick=()=>{
-    const v=+document.getElementById('newid').value;
-    if(v){ bind.push({id:v,key:'',dir:1,speed:30}); saveBind(); buildBind(); }
+    const v=document.getElementById('newid').value.split('+').map(Number).filter(n=>n);
+    if(v.length){ bind.push({ids:v,key:'',dir:1,speed:30}); saveBind(); buildBind(); }
   };
 }
 function setJog(id,on,speed){
@@ -464,22 +464,22 @@ function setJog(id,on,speed){
 }
 document.addEventListener('keydown',e=>{
   if(listening!==null){
-    e.preventDefault();
-    bind[listening].key=e.key;
-    listening=null; saveBind(); buildBind();
-    return;
+    e.preventDefault(); bind[listening].key=e.key; listening=null; saveBind(); buildBind(); return;
   }
   bind.forEach(b=>{
     if(b.key && b.key===e.key){
       e.preventDefault();
-      if(b.id==='neutral'){ fetch('/neutral').catch(()=>{}); }
-      else { setJog(b.id,true,b.dir*b.speed); }
+      if(b.home){ fetch('/neutral').catch(()=>{}); return; }
+      b.ids.forEach(id=>setJog(id,true,b.dir*b.speed));
     }
   });
 });
 document.addEventListener('keyup',e=>{
   bind.forEach(b=>{
-    if(b.key && b.key===e.key && b.id!=='neutral'){ e.preventDefault(); setJog(b.id,false,0); }
+    if(b.key && b.key===e.key && !b.home){
+      e.preventDefault();
+      b.ids.forEach(id=>setJog(id,false,0));
+    }
   });
 });
 setInterval(()=>{
