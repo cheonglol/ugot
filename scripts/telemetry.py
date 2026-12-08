@@ -52,8 +52,16 @@ marks = []
 devices = {}
 jpeg = {"bytes": None, "t": 0.0}
 drive = {"l": 0, "r": 0, "t": 0.0, "applied": (0, 0)}
-jog = {}            # joint id -> [speed, timestamp]
-jog_applied = {}    # joint id -> speed last sent to the servo
+jog = {}            # joint id -> dict(target, ts, v, sent)
+goal = {}           # joint id -> [target angle, timestamp] for /neutral
+# Arm motion shaping. A servo that is idle ramps up instead of snapping to full
+# speed; a joint already moving fast ignores a sudden reversal that arrives
+# inside GRACE, because that is usually a late packet rather than a real command.
+JOG_ACCEL = 190.0   # speed units per second
+JOG_KICK = 16       # below this the servo barely moves, so never send less
+JOG_MAX = 60
+JOG_FAST = 20       # above this the joint counts as already moving
+GRACE = 0.25        # seconds
 t0 = time.time()
 
 
@@ -82,9 +90,16 @@ def discover(bot):
 
 
 def poller():
-    bot = ugot.UGOT()
-    bot.initialize(ADDR)
-    time.sleep(0.3)
+    # the robot may be rebooting: wait for it instead of dying
+    while True:
+        try:
+            bot = ugot.UGOT()
+            bot.initialize(ADDR)
+            time.sleep(0.3)
+            break
+        except Exception as e:
+            print("waiting for robot:", str(e).splitlines()[0])
+            time.sleep(3.0)
     global devices
     devices = discover(bot)
     last_refresh = time.time()
@@ -155,22 +170,69 @@ def poller():
                 drive["applied"] = want
                 rec["cmd"] = want
 
-            # arm and claw jogs, same deadman
+            # arm and claw jogs: ramp, deadman, and a grace window
+            nowt = time.time()
             with lock:
-                items = list(jog.items())
-            for j, (sp, ts) in items:
-                live = sp if (time.time() - ts) <= DEADMAN else 0
-                if jog_applied.get(j) == live:
+                items = [(j, dict(d)) for j, d in jog.items()]
+            dt = 1.0 / RATE
+            for j, d in items:
+                target = d["target"] if (nowt - d["ts"]) <= DEADMAN else 0
+                v = d["v"]
+                if v < target:
+                    v = min(target, v + JOG_ACCEL * dt)
+                elif v > target:
+                    v = max(target, v - JOG_ACCEL * dt)
+                d["v"] = v
+                sent = int(round(v))
+                if sent != 0 and abs(sent) < JOG_KICK:
+                    sent = JOG_KICK if sent > 0 else -JOG_KICK
+                if sent != d["sent"] or (sent == 0 and d["sent"] != 0):
+                    try:
+                        bot.turn_servo_speed(int(j), sent)
+                        if sent == 0:
+                            bot.stop_servo(int(j), lock=True)
+                    except Exception:
+                        pass
+                    d["sent"] = sent
+                with lock:
+                    jog[j].update(v=v, sent=d["sent"])
+
+            # position goals: drive each joint towards an angle and hold it
+            with lock:
+                gid = list(goal.keys())
+            for j in gid:
+                with lock:
+                    g = goal.get(j)
+                if not g:
                     continue
-                try:
-                    if live == 0:
-                        bot.turn_servo_speed(int(j), 0)
+                tgt, ts = g
+                cur = rec.get("s%d" % j)
+                if cur is None:
+                    continue
+                if (nowt - ts) > 12.0:
+                    with lock:
+                        goal.pop(j, None)
+                    try:
                         bot.stop_servo(int(j), lock=True)
-                    else:
-                        bot.turn_servo_speed(int(j), int(live))
+                    except Exception:
+                        pass
+                    continue
+                err = tgt - cur
+                if abs(err) <= 2.0:
+                    with lock:
+                        goal.pop(j, None)
+                    try:
+                        bot.stop_servo(int(j), lock=True)
+                    except Exception:
+                        pass
+                    continue
+                sp = int(max(-45, min(45, err * 2.5)))
+                if abs(sp) < JOG_KICK:
+                    sp = JOG_KICK if sp > 0 else -JOG_KICK
+                try:
+                    bot.turn_servo_speed(int(j), sp)
                 except Exception:
                     pass
-                jog_applied[j] = live
 
             with lock:
                 buf.append(rec)
@@ -218,6 +280,10 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>UGOT drive</ti
       <label><input type="checkbox" id="flip"> flip direction</label>
       <label><input type="checkbox" id="swap"> swap L/R</label>
     </div>
+    <div class="row">
+      <button class="chip" id="tL">test motor 31</button>
+      <button class="chip" id="tR">test motor 51</button>
+    </div>
     <div class="row"><span><kbd>arrows</kbd> or WASD. Release to stop.</span></div>
   </div>
 </div>
@@ -249,11 +315,14 @@ function apply(){
   const flip=document.getElementById('flip'), swap=document.getElementById('swap');
   localStorage.setItem('ugot.flip', flip.checked?'1':'0');
   localStorage.setItem('ugot.swap', swap.checked?'1':'0');
+  // The two motors are mounted mirrored: the same command spins the chassis.
+  // Measured: L+R+ gave -15.6 deg yaw, L+R- gave -2.1. So straight travel needs
+  // opposite signs, and a spin needs matching signs.
   let L=0,R=0;
-  if(held.up){L+=base;R+=base}
-  if(held.down){L-=base;R-=base}
-  if(held.left){L-=base;R+=base}
-  if(held.right){L+=base;R-=base}
+  if(held.up){L+=base;R-=base}
+  if(held.down){L-=base;R+=base}
+  if(held.left){L-=base;R-=base}
+  if(held.right){L+=base;R+=base}
   if(swap.checked){ const t=L; L=R; R=t; }
   const s=flip.checked?-1:1;
   l=Math.max(-140,Math.min(140,L))*s;
@@ -278,6 +347,16 @@ document.querySelectorAll('.keys button').forEach(b=>{
   b.addEventListener('pointerleave',()=>setKey(b.dataset.k,false));
 });
 window.addEventListener('blur',()=>{held={};apply();});
+function pulse(side){
+  const base=+document.getElementById('spd').value;
+  const s=document.getElementById('flip').checked?-1:1;
+  const body= side==='l' ? `l=${base*s}&r=0` : `l=0&r=${base*s}`;
+  let n=0;
+  const id=setInterval(()=>{ fetch(`/drive?${body}`).catch(()=>{});
+    if(++n>6){ clearInterval(id); fetch('/stop').catch(()=>{}); } },150);
+}
+document.getElementById('tL').onclick=()=>pulse('l');
+document.getElementById('tR').onclick=()=>pulse('r');
 function drawPanel(p){
   const ks=keys().filter(p.pick); const box=document.getElementById('box-'+p.id);
   if(!ks.length){ if(box) box.remove(); return; }
@@ -325,7 +404,8 @@ const DEF=[
   {id:63,key:'a',dir: 1,speed:30},
   {id:63,key:'d',dir:-1,speed:30},
   {id:64,key:' ',dir: 1,speed:30},
-  {id:61,key:'Control',dir:1,speed:30}
+  {id:61,key:'Control',dir:1,speed:30},
+  {id:'neutral',key:'n',dir:1,speed:30}
 ];
 let bind=JSON.parse(localStorage.getItem('ugot.bind2')||'null')||DEF;
 let listening=null, jogHeld={};
@@ -338,7 +418,8 @@ function buildBind(){
   bind.forEach((b,i)=>{
     const row=document.createElement('div');
     row.className='row'; row.style.marginTop='4px'; row.style.alignItems='center';
-    row.innerHTML=`<span style="min-width:34px">s${b.id}</span>
+    const label = b.id==='neutral' ? 'home' : ('s'+b.id);
+    row.innerHTML=`<span style="min-width:34px">${label}</span>
       <button class="chip kb" data-i="${i}" style="min-width:60px">${listening===i?'press a key':keyName(b.key)}</button>
       <button class="chip dir" data-i="${i}" style="min-width:26px">${b.dir>0?'+':'−'}</button>
       <input class="spd2" data-i="${i}" type="range" min="10" max="60" value="${b.speed}" style="width:56px">
@@ -370,12 +451,16 @@ document.addEventListener('keydown',e=>{
     return;
   }
   bind.forEach(b=>{
-    if(b.key && b.key===e.key){ e.preventDefault(); setJog(b.id,true,b.dir*b.speed); }
+    if(b.key && b.key===e.key){
+      e.preventDefault();
+      if(b.id==='neutral'){ fetch('/neutral').catch(()=>{}); }
+      else { setJog(b.id,true,b.dir*b.speed); }
+    }
   });
 });
 document.addEventListener('keyup',e=>{
   bind.forEach(b=>{
-    if(b.key && b.key===e.key){ e.preventDefault(); setJog(b.id,false,0); }
+    if(b.key && b.key===e.key && b.id!=='neutral'){ e.preventDefault(); setJog(b.id,false,0); }
   });
 });
 setInterval(()=>{
@@ -432,9 +517,34 @@ class H(BaseHTTPRequestHandler):
             except ValueError:
                 self._send(400, b'{"error":"bad jog"}')
                 return
+            ignore = False
             with lock:
-                jog[j] = [s, time.time()]
-            self._send(200, json.dumps({"j": j, "s": s}).encode())
+                cur = jog.setdefault(j, {"target": 0, "ts": 0.0, "v": 0.0, "sent": 0})
+                v = cur["v"]
+                sudden = (abs(v) > JOG_FAST and s * v < 0 and abs(s - v) > 30
+                          and (time.time() - cur["ts"]) < GRACE)
+                if sudden:
+                    ignore = True
+                else:
+                    cur["target"] = s
+                    cur["ts"] = time.time()
+            self._send(200, json.dumps({"j": j, "s": s, "ignored": ignore}).encode())
+        elif u.path == "/neutral":
+            path = os.path.join(HERE, "poses", "neutral.json")
+            if not os.path.exists(path):
+                self._send(404, b'{"error":"no neutral pose"}')
+                return
+            try:
+                with open(path) as f:
+                    pose = json.load(f)
+            except Exception as e:
+                self._send(500, json.dumps({"error": str(e)}).encode())
+                return
+            arm = pose.get("arm") or {}
+            with lock:
+                for k, v in arm.items():
+                    goal[int(k)] = [float(v), time.time()]
+            self._send(200, json.dumps({"goal": arm}).encode())
         elif u.path == "/stop":
             with lock:
                 drive["l"] = drive["r"] = 0
