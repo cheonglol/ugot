@@ -319,7 +319,7 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>UGOT drive</ti
  h1{font-size:14px;font-weight:600;margin:0 0 8px}
  .top{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start}
  .cam{flex:0 0 auto}
- .cam img{width:400px;max-width:100%;border-radius:6px;background:#000;display:block}
+ .cam img{width:650px;max-width:100%;height:auto;border-radius:6px;background:#000;display:block}
  .pad{flex:0 0 200px}
  .keys{display:grid;grid-template-columns:repeat(3,56px);grid-template-rows:repeat(2,56px);gap:6px}
  .keys button{background:#1e1e1e;border:1px solid #333;color:#ddd;border-radius:8px;font-size:18px;cursor:pointer}
@@ -408,11 +408,12 @@ function apply(){
   const ud=document.getElementById('flipud').checked;
   localStorage.setItem('ugot.flipud', ud?'1':'0');
   if(ud){ const t=up; up=down; down=t; }
+  // forward and reverse move every motor the same way; only turning mirrors
   let L=0,R=0;
-  if(up){L+=base;R-=base}
-  if(down){L-=base;R+=base}
-  if(held.left){L-=base;R-=base}
-  if(held.right){L+=base;R+=base}
+  if(up){L+=base;R+=base}
+  if(down){L-=base;R-=base}
+  if(held.left){L-=base;R+=base}
+  if(held.right){L+=base;R-=base}
   if(swap.checked){ const t=L; L=R; R=t; }
   l=Math.max(-140,Math.min(140,L));
   r=Math.max(-140,Math.min(140,R));
