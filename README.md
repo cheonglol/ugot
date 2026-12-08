@@ -177,3 +177,32 @@ plugged in mid-session gets its own line without a restart:
 Panels stack down the page; there are no tabs. Legends scroll sideways when a
 family has more series than fit, so all of them stay listed instead of wrapping
 into the chart.
+
+## Driving it like a game
+
+```bash
+.venv/bin/python scripts/telemetry.py 192.168.100.46 8765
+```
+
+Open <http://localhost:8765/>. Live camera at the top, arrow keys or WASD below
+it, and the device panels underneath.
+
+| Control | Effect |
+|---|---|
+| Up / Down or W / S | both motors forward or back |
+| Left / Right or A / D | differential: one motor forward, one back |
+| speed slider | 10 to 90, sent to both motors |
+| invert L / R | flips that motor, for when the wiring is mirrored |
+| release keys | motors stop |
+
+Safety is server-side, not in the page: `/drive` sets the target, and the poller
+stops both motors if no new command arrives within 0.6 s. Closing the tab, losing
+the network or releasing the key all end in a stop. `curl /stop` stops it too.
+
+The page sends a heartbeat every 200 ms while a key is held, because the deadman
+is shorter than a human hold.
+
+Two things that do not work, both measured: `model_common_move(speed, turn)`
+produces zero motor output and zero yaw on this build, so the page drives the two
+motors directly. And the motors respond unevenly under load: command 60 gave 51
+and 47 back on the two motors.
