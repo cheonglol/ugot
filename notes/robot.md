@@ -279,3 +279,52 @@ Consequences:
   pose that puts load on the arm will sag unless the joints are driven against it.
 - Leveling with the levers cannot win while the arm is a contact point. Either the
   arm is lifted clear, or it is the stance and the levers trim around it.
+
+## What the camera actually sees, 18:40
+
+Three frames with joints moved between them: the dark diagonal bar lying across
+the lens **is the arm**. Joint 62 rotates the whole bar; joint 63 changes its
+angle in the lower right. The arm sits between the camera and the room, so the
+arm occupies roughly the lower-left third of every frame.
+
+That contaminates any motion measurement: an arm swing fills a third of the image
+and looks like the body moving. Calibration against it:
+
+| Zone | Idle | Arm 62 moves | Lever 21 moves | Arm 64 moves |
+|---|---|---|---|---|
+| full frame | 0.03 | 0.11 | 0.47 | 0.14 |
+| scene only, upper-right 55% x 45% | 0.03 | 0.12 | 0.36 | 0.07 |
+
+Numbers are mean absolute difference on frames normalised to zero mean and unit
+variance. The scene ROI cuts the arm's local motion (64 drops from 0.14 to 0.07)
+while the lever still moves it by 0.36, because a lever lifts the whole body and
+shifts the entire scene. So: measure body motion in the upper-right ROI, use the
+full frame only to see the arm itself. Threshold is 0.06, twice the idle floor.
+
+## Position commands are dead; speed commands work
+
+This is the important one, and it invalidated every angle sweep before it.
+
+| Command | Result on joint 62 |
+|---|---|
+| `turn_servo_angle(62, +30)` | moved 2 degrees |
+| `turn_servo_speed(62, 25)` for 0.4 s | moved 41 degrees |
+| `turn_servo_angle` again, +20 | moved 0 |
+| `turn_servo_angle` again, -30 | moved 4 |
+
+Position control is ignored by this firmware. Speed control is not. Closed-loop
+driving fixed it: read the angle, pulse the speed in proportion to the error,
+lock, repeat.
+
+| Joint | Target | Reached | Error | Pulses | Time |
+|---|---|---|---|---|---|
+| 62 | -90 | -87 | +3 | 6 | 1.8 s |
+| 62 | -40 | -35 | +5 | 1 | 0.4 s |
+| 63 | +40 | +42 | +2 | 5 | 1.5 s |
+| 63 | +100 | +98 | -2 | 3 | 1.0 s |
+| 61 | -60 | -61 | -1 | 4 | 1.2 s |
+| 64 | +80 | +77 | -3 | 14 | 5.1 s |
+
+Converges to a few degrees, worst case five seconds. `programs/00_neutral.py` now
+drives the neutral pose this way; every earlier script that used
+`turn_servo_angle` was commanding a joint that did not move.

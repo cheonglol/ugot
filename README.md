@@ -132,6 +132,13 @@ Learned the hard way on this machine, keep them:
 6. **Trust the read-back over the command.** `read_servo_angle` matched the
    command exactly every time; when it does not, the joint is stalled or the ID
    is wrong.
+7. **`turn_servo_angle` does nothing on this firmware.** Measured: +30 moved
+   joint 62 by 2 degrees, while a 0.4 s `turn_servo_speed` pulse at 25 moved it
+   41. Drive joints with speed pulses against angle feedback; the `goto()` in
+   `programs/00_neutral.py` converges to a few degrees in one to five seconds.
+8. **The arm is in front of the camera.** The dark diagonal bar across every
+   frame is the arm chain. Measure body motion in the upper-right scene ROI and
+   reserve the full frame for watching the arm itself.
 
 ## Watching the robot
 
