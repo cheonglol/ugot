@@ -1,24 +1,31 @@
-# UBTECH UGOT
+# UBTECH UGOT — Basic Kit
 
-Notes and official references for the UBTECH UGOT modular robotics kit.
+Notes and official references for the UBTECH UGOT Basic Kit (ERXH101), a
+reconfigurable modular robotics kit.
 
-UGOT is a reconfigurable STEM kit: a single controller, actuators and structural
-parts that click together with a knob-lock system, with no tools. One kit becomes
-several robot forms. The controller runs AI models locally on a 1 TOPS NPU.
+UGOT is a STEM kit built from powered modules: one controller, four servos, two
+gear motors, a camera and a TOF sensor. Parts click together with a knob-lock
+system, no tools. The controller runs AI models locally on a 1 TOPS NPU and can
+also be driven from a PC over Wi-Fi with the `ugot` Python SDK.
 
-## Models
+## Model
 
-| Code | Kit | Parts | Servos | Gear motors | Forms |
-|---|---|---|---|---|---|
-| ERXH101 | Basic Kit | 38 parts, 17 types | 4 | 2 | 2 (self-balancing car, wheeled-legged robot) |
-| ERXI101 | Full Kit | 85 parts, 29 types | 8 | 4 | 7 (adds mecanum car, engineer vehicle, transforming car, quadruped, spider) |
+| Field | Value |
+|---|---|
+| Code | ERXH101 |
+| Parts | 38 parts, 17 types |
+| Forms | 2 — self-balancing car, wheeled-legged robot |
+| Servos | 4 |
+| Gear motors | 2 |
+| Package | 345 × 155 × 478 mm |
 
-The codes differ by one letter, H versus I. A listing that says "Basic Kit" and a
-model number of ERXI101 is wrong: ERXI101 is the Full Kit.
+The code matters when buying parts or filters: **ERXI101 is the Full Kit**, which
+is a different product (85 parts, 8 servos, 4 motors, 7 forms). This repo covers
+ERXH101 only.
 
 ## Controller
 
-The same unit ships in both kits.
+One controller in the kit, and it is the same unit the Full Kit ships with.
 
 | Item | Value |
 |---|---|
@@ -32,50 +39,64 @@ The same unit ships in both kits.
 | Ports | 6 custom UBT, USB-A 2.0, USB-A 3.0, USB-C (firmware), 9-pin (battery), GPIO |
 | Power | 10.8 V DC, 200 mA; 2600 mAh lithium polymer battery box |
 
-## Software
+## Actuators and sensors
 
-- **uCode** — visual block programming, ships for Windows, macOS, web, Android and UnionTech OS.
-- **uPython** — text programming from a PC.
+| Part | Count | Key figures |
+|---|---|---|
+| Servo | 4 | 9.6–14.4 V, ≥60 RPM, ~13.0 kgf·cm, 0–360°, 1° accuracy no-load, ∅40 × 50 mm |
+| Gear motor | 2 | 9.6–14.4 V, ≥360 RPM, ~2.0 kgf·cm, ∅40 × 50 mm |
+| Camera | 1 | 5 V, 1 MP (1280×720), 106° FOV, USB-C, 34 × 38 × 29 mm |
+| TOF | 1 | 5 V, 4–200 cm, 940 nm, 34 × 38 × 29 mm |
+
+Every actuator uses the custom UBT connector and bus. Six ports carry all of them,
+addressed by ID.
+
+## Programming
+
+- **uCode** — visual block programming: Windows, macOS, web, Android, UnionTech OS.
+- **uPython** — text programming from a PC, with the `ugot` Python SDK
+  (`pip install ugot`, Python 3.7+, robot reached by IP on the LAN).
+- Per-servo control by ID: angle, speed, measured angle readback, stop with lock.
+- PID controller, digital pins 4–6, PWM on pins 1–2, serial 1200–115200 baud.
 - PRP (pose-record-play) for servo poses.
-- Speech chain: local VAD, online ASR, online TTS, NLP, 3-mic noise reduction.
-- Vision: lane tracking, QR, AprilTag, traffic signs, plates, colours, faces, postures,
-  text, hand signals, emotion and mask detection, plus custom CNN training.
-- Motion: adaptive, gait, self-balancing and odometry algorithms.
+- Speech: local VAD, online ASR, online TTS, NLP, 3-mic noise reduction.
+- Vision: lanes, QR, AprilTag, traffic signs, plates, colours, faces, postures, text,
+  hand signals, mask/emotion detection, custom CNN training.
+- Motion: adaptive, self-balancing, odometry.
 
 ## Layout
 
 ```
 ugot/
-  README.md          this file
-  erxh101/           Basic Kit
-    spec.md          full spec from the official sheet
-    refs/            the official PDF, unmodified
-  erxi101/           Full Kit
-    spec.md
-    refs/
+  README.md                                       this file
+  erxh101/
+    spec.md                                       full spec, transcribed from the PDF
+    refs/ugot-basic-kit-ERXH101-specification.pdf official UBTECH sheet, unmodified
 ```
 
-## Sources
+## Source
 
-Both spec sheets are the official UBTECH product specifications, retrieved
-2026-12-08 from the RobotShop CDN:
+Official UBTECH product specification, retrieved 2026-12-08 from the RobotShop CDN:
+<https://cdn.robotshop.com/media/U/Ubt/RB-Ubt-27/pdf/ubtech-ugot-ai-modular-robotic-kit-basic-kit-specifications.pdf>
 
-- Basic Kit (ERXH101): <https://cdn.robotshop.com/media/U/Ubt/RB-Ubt-27/pdf/ubtech-ugot-ai-modular-robotic-kit-basic-kit-specifications.pdf>
-- Full Kit (ERXI101): <https://cdn.robotshop.com/media/U/Ubt/RB-Ubt-26/pdf/ugot-full-kit-specification.pdf>
-
-The CDN rejects requests without a browser user-agent and referer; both downloads
-needed `curl -A '<browser UA>' -e 'https://www.robotshop.com/'`. The copies under
-each `refs/` folder are byte-identical to those files.
+The CDN rejects requests without a browser user-agent and referer; the download
+needed `curl -A '<browser UA>' -e 'https://www.robotshop.com/'`. The copy under
+`refs/` is byte-identical to that file.
 
 Manufacturer page: <https://www.ubtrobot.com/en/ai-education/products/ugot>
+Developer docs: <https://docs.ubtrobot.com/ugot/#/en-us/>
 
-## Known defects in the official sheets
+## Known defects in the official sheet
 
-1. **The Full Kit sheet's introduction says "UGOT Basic Kit".** Copy-paste from the
-   Basic sheet; the model number on the same document is ERXI101.
-2. **"Memory 32 GB, Flash memory 2 GB" is inverted.** Every retail and press listing
-   says 2 GB LPDDR4 RAM and 32 GB eMMC storage, which is the normal split for this
-   class of board. Some press coverage claims 4 GB RAM. Treat RAM as unconfirmed
-   until a unit is inspected.
-3. **The camera module is listed as 1 MP**, not 720p. 1 MP is 1280×720, so both
-   claims are consistent; retailers just round it up.
+1. **"Memory 32 GB, Flash memory 2 GB" is inverted.** Retail listings say 2 GB RAM
+   and 32 GB storage, which is the normal split for this board class. Some press
+   coverage claims 4 GB RAM. Treat RAM as unconfirmed until a unit is inspected.
+2. **The camera is listed as 1 MP**, not 720p. 1 MP is 1280×720, so both claims
+   describe the same sensor.
+
+## Note on the Full Kit sheet
+
+The Full Kit specification (ERXI101) has the same page layout and the same
+controller table, but its introduction paragraph is copy-pasted from the Basic Kit
+and still says "Basic Kit". Do not trust the model line on a listing that was
+derived from that paragraph; go by the code.
