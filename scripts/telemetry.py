@@ -361,7 +361,7 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>UGOT drive</ti
       <label>speed <input id="spd" type="range" min="10" max="90" value="45" style="width:100%"></label>
     </div>
     <div class="row">
-      <label><input type="checkbox" id="flip"> flip direction</label>
+      <label><input type="checkbox" id="flipud"> invert up/down</label>
       <label><input type="checkbox" id="swap"> swap L/R</label>
     </div>
     <div class="row">
@@ -385,10 +385,10 @@ const PANELS=[
 const COLORS=["#4ea1ff","#ff9f40","#43d17a","#e35d6a","#b07cff","#22d3ee"];
 let data=null, held={}, l=0, r=0;
 document.addEventListener('DOMContentLoaded',()=>{
-  const f=document.getElementById('flip'), s=document.getElementById('swap');
-  f.checked = localStorage.getItem('ugot.flip')==='1';
+  const u=document.getElementById('flipud'), s=document.getElementById('swap');
+  u.checked = localStorage.getItem('ugot.flipud')==='1';
   s.checked = localStorage.getItem('ugot.swap')==='1';
-  f.onchange = s.onchange = apply;
+  u.onchange = s.onchange = apply;
 });
 function last(){ return data && data.samples.length ? data.samples[data.samples.length-1] : null; }
 function keys(){ const x=last(); return x? Object.keys(x).filter(k=>k!=='t'&&k!=='cmd') : []; }
@@ -399,21 +399,23 @@ function send(){
 setInterval(()=>{ if(Object.values(held).some(Boolean)) send(); }, 200);
 function apply(){
   const base=+document.getElementById('spd').value;
-  const flip=document.getElementById('flip'), swap=document.getElementById('swap');
-  localStorage.setItem('ugot.flip', flip.checked?'1':'0');
+  const swap=document.getElementById('swap');
   localStorage.setItem('ugot.swap', swap.checked?'1':'0');
   // The two motors are mounted mirrored: the same command spins the chassis.
   // Measured: L+R+ gave -15.6 deg yaw, L+R- gave -2.1. So straight travel needs
   // opposite signs, and a spin needs matching signs.
+  let up=held.up, down=held.down;
+  const ud=document.getElementById('flipud').checked;
+  localStorage.setItem('ugot.flipud', ud?'1':'0');
+  if(ud){ const t=up; up=down; down=t; }
   let L=0,R=0;
-  if(held.up){L+=base;R-=base}
-  if(held.down){L-=base;R+=base}
+  if(up){L+=base;R-=base}
+  if(down){L-=base;R+=base}
   if(held.left){L-=base;R-=base}
   if(held.right){L+=base;R+=base}
   if(swap.checked){ const t=L; L=R; R=t; }
-  const s=flip.checked?-1:1;
-  l=Math.max(-140,Math.min(140,L))*s;
-  r=Math.max(-140,Math.min(140,R))*s;
+  l=Math.max(-140,Math.min(140,L));
+  r=Math.max(-140,Math.min(140,R));
   document.querySelectorAll('.keys button').forEach(b=>{
     const k=b.dataset.k; b.classList.toggle('on',!!held[k]);
   });
