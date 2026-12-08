@@ -465,3 +465,28 @@ Verified with a forward command: m21 -38, m31 -34, m41 -35, m51 -37. All four
 spin, so every corner has drive. Whether 21+31 really sit on the same physical
 side is unproven; if the robot still crabs instead of tracking straight, the
 pairing is wrong and the fix is to move one id between the lists.
+
+## Arrow mapping, proven, 21:40
+
+Measured on a live robot, 1.2 s per command:
+
+| Sent | dyaw | d distance |
+|---|---|---|
+| L+R+ | -9.6 | +182.3 |
+| L-R- | -57.4 | 0.0 |
+| L-R+ | +0.2 | -149.9 |
+| L+R- | +0.1 | +149.9 |
+
+Opposite signs translate cleanly, matching signs spin. The two motor groups are
+axles, not sides. The page now sends:
+
+    up    L+ R-      down  L- R+
+    left  L- R-      right L+ R+
+
+Re-tested after the swap: UP gave dyaw -0.4 with 103 cm of travel, LEFT and
+RIGHT gave 14-17 degrees of yaw with under a centimetre of travel. So the arrows
+now do what they say.
+
+Separately, motors report 2-3 units of speed when commanded 40, and the battery
+is at 29 percent. The drive is stalling, not mis-mapped. Charge before trusting
+any further drive measurement.

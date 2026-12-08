@@ -178,7 +178,7 @@ def poller():
                 l, r, ts = drive["l"], drive["r"], drive["t"]
             age = time.time() - ts
             want = (l, r) if age <= DEADMAN else (0, 0)
-            if want != drive["applied"]:
+            if True:   # always re-send: the applied-cache could stick and the robot kept the old command
                 # Raw motor speeds: the only drive path that actually moves this
                 # robot today. The wheelleg_* form calls are accepted and ignored
                 # until a model is selected on the robot's own screen.
@@ -408,12 +408,14 @@ function apply(){
   const ud=document.getElementById('flipud').checked;
   localStorage.setItem('ugot.flipud', ud?'1':'0');
   if(ud){ const t=up; up=down; down=t; }
-  // forward and reverse move every motor the same way; only turning mirrors
+  // Measured: the two motor groups are axles, not sides.
+  // Opposite signs translate, matching signs spin in place.
+  //   L+R+ -> translate   L+R- -> translate (clean)   L-R- -> spin
   let L=0,R=0;
-  if(up){L+=base;R+=base}
-  if(down){L-=base;R-=base}
-  if(held.left){L-=base;R+=base}
-  if(held.right){L+=base;R-=base}
+  if(up){L+=base;R-=base}
+  if(down){L-=base;R+=base}
+  if(held.left){L-=base;R-=base}
+  if(held.right){L+=base;R+=base}
   if(swap.checked){ const t=L; L=R; R=t; }
   l=Math.max(-140,Math.min(140,L));
   r=Math.max(-140,Math.min(140,R));
