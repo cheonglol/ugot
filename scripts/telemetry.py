@@ -56,6 +56,10 @@ jog = {}            # joint id -> dict(target, ts, v, sent)
 goal = {}           # joint id -> [target angle, timestamp] for /neutral
 spin = {"m": None, "s": 0, "until": 0.0}   # one-motor test pulse
 clamp = {"cmd": None, "status": None}      # "close" or "open", applied by the poller
+tts = {"text": None, "voice": 0}            # typed speech, spoken by the poller
+listen = {"req": 0, "done": 0, "text": None, "t": 0.0}   # press-to-talk, ASR only
+_volume = {"v": None}
+
 # Arm motion shaping. A servo that is idle ramps up instead of snapping to full
 # speed; a joint already moving fast ignores a sudden reversal that arrives
 # inside GRACE, because that is usually a late packet rather than a real command.
@@ -178,6 +182,45 @@ def poller():
                 drive["applied"] = want
                 rec["cmd"] = want
 
+            # volume, applied once when it changes
+            with lock:
+                vol = _volume["v"]
+                if vol is not None:
+                    _volume["v"] = None
+            if vol is not None:
+                try:
+                    bot.set_volume(int(vol))
+                except Exception:
+                    pass
+
+            # typed speech
+            with lock:
+                say, voice = tts["text"], tts["voice"]
+                if say:
+                    tts["text"] = None
+            if say:
+                try:
+                    bot.play_audio_tts(say, voice_type=int(voice), wait=False)
+                except Exception as e:
+                    with lock:
+                        listen["text"] = "tts failed: " + str(e)[:60]
+
+            # press-to-talk: the only way to know what the robot hears.
+            # Muted by default: nothing listens unless this counter moves.
+            with lock:
+                ask = listen["req"] != listen["done"]
+                if ask:
+                    listen["done"] = listen["req"]
+            if ask:
+                try:
+                    heard = bot.start_audio_asr()
+                    with lock:
+                        listen["text"] = heard
+                        listen["t"] = now()
+                except Exception as e:
+                    with lock:
+                        listen["text"] = "asr failed: " + str(e)[:60]
+
             # clamp: real open/close on the Clamp device, not a servo angle
             with lock:
                 c = clamp["cmd"]
@@ -287,6 +330,16 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>UGOT drive</ti
 <div class="top">
   <div class="cam"><img id="cam" src="/stream" alt="camera">
     <div class="row" id="camstat" style="font-size:12px;color:#888">camera: connecting...</div>
+    <div class="row" style="margin-top:6px">
+      <input id="saytext" class="chip" style="flex:1;min-width:110px;text-align:left" placeholder="type something for it to say">
+      <select id="voice" class="chip"><option value="0">female</option><option value="1">male</option></select>
+      <button class="chip" id="saybtn">say</button>
+    </div>
+    <div class="row">
+      <button class="chip" id="listenbtn">listen</button>
+      <label style="color:#888;font-size:12px;align-self:center">vol <input id="vol" type="range" min="0" max="100" value="60" style="width:66px;vertical-align:middle"></label>
+      <span id="heard" style="font-size:12px;color:#9aa0a6;align-self:center">mic muted</span>
+    </div>
   </div>
   <div class="pad">
     <div class="keys">
@@ -423,8 +476,25 @@ function camHealth(j){
   if(j.cam_t===undefined){ el.textContent='camera: no frames from robot'; return; }
   if(camLast===null || j.cam_t!==camLast){ camTicks++; camLast=j.cam_t; el.textContent='camera: live ('+Math.max(1,camTicks)+' updates)'; }
 }
+document.getElementById('saybtn').onclick=()=>{
+  const el=document.getElementById('saytext'), text=el.value.trim();
+  if(!text) return;
+  fetch(`/say?text=${encodeURIComponent(text)}&voice=${document.getElementById('voice').value}`).catch(()=>{});
+  el.value='';
+};
+document.getElementById('saytext').addEventListener('keydown',e=>{
+  if(e.key==='Enter'){ e.preventDefault(); e.stopPropagation(); document.getElementById('saybtn').click(); }
+});
+document.getElementById('listenbtn').onclick=()=>{
+  fetch('/listen').catch(()=>{});
+  document.getElementById('heard').textContent='listening...';
+};
+document.getElementById('vol').onchange=e=>{
+  fetch(`/volume?v=${e.target.value}`).catch(()=>{});
+};
 function load(){
   fetch('/data').then(r=>r.json()).then(j=>{ camHealth(j);
+    if(j.heard && j.heard.text){ document.getElementById('heard').textContent='heard: '+j.heard.text; }
     data=j; PANELS.forEach(drawPanel);
     const lt=last();
     if(lt) document.getElementById('stat').innerHTML=
@@ -480,6 +550,8 @@ function setJog(id,on,speed){
   fetch(`/jog?j=${id}&s=${jogHeld[id]}`).catch(()=>{});
 }
 document.addEventListener('keydown',e=>{
+  const tag=(e.target.tagName||'').toUpperCase();
+  if(tag==='INPUT'||tag==='SELECT'||tag==='TEXTAREA') return;
   if(listening!==null){
     e.preventDefault(); bind[listening].key=e.key; listening=null; saveBind(); buildBind(); return;
   }
@@ -493,6 +565,8 @@ document.addEventListener('keydown',e=>{
   });
 });
 document.addEventListener('keyup',e=>{
+  const tag=(e.target.tagName||'').toUpperCase();
+  if(tag==='INPUT'||tag==='SELECT'||tag==='TEXTAREA') return;
   bind.forEach(b=>{
     if(b.key && b.key===e.key && !b.home && !b.clamp){
       e.preventDefault();
@@ -541,6 +615,28 @@ class H(BaseHTTPRequestHandler):
                     time.sleep(1.0 / RATE)
             except (BrokenPipeError, ConnectionResetError):
                 pass
+        elif u.path == "/say":
+            text = (q.get("text") or [""])[0].strip()
+            voice = (q.get("voice") or ["0"])[0]
+            if not text:
+                self._send(400, b'{"error":"empty"}')
+                return
+            with lock:
+                tts["text"] = text[:400]
+                tts["voice"] = 1 if voice == "1" else 0
+            self._send(200, json.dumps({"queued": text[:80], "voice": tts["voice"]}).encode())
+        elif u.path == "/listen":
+            with lock:
+                listen["req"] += 1
+            self._send(200, b'{"ok":true}')
+        elif u.path == "/volume":
+            try:
+                v = max(0, min(100, int(float(q.get("v", ["60"])[0]))))
+                _volume["v"] = v
+            except ValueError:
+                self._send(400, b'{"error":"bad volume"}')
+                return
+            self._send(200, json.dumps({"v": v}).encode())
         elif u.path == "/snap.jpg":
             with lock:
                 data = jpeg["bytes"]
@@ -633,7 +729,8 @@ class H(BaseHTTPRequestHandler):
             with lock:
                 payload = {"samples": list(buf), "marks": list(marks),
                            "devices": {k: sorted(v) for k, v in devices.items()},
-                           "cam_t": round(jpeg["t"], 2)}
+                           "cam_t": round(jpeg["t"], 2),
+                           "heard": {"text": listen["text"], "t": listen["t"]}}
             self._send(200, json.dumps(payload).encode())
         elif u.path == "/mark":
             name = (q.get("name") or ["mark"])[0]

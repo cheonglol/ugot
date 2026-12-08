@@ -279,3 +279,22 @@ every "documented call does nothing" result in this log.
 So the order is: select the wheel-leg model on the robot, then drive with
 `wheelleg_move_turn`. The webapp already sends those calls and falls back to raw
 motor speeds only if they raise.
+
+### Speech
+
+Under the camera: a text box, a voice selector (female / male), **say**, a
+**listen** button and a volume slider. Enter in the box also sends.
+
+- **Say** calls `play_audio_tts(text, voice_type)`. Verified queued and played.
+- **Volume** calls `set_volume(0-100)`, applied once when it changes.
+- **Listen** is the only audio input path, and it is opt-in. The microphone is
+  muted by default: nothing starts ASR until you press the button.
+
+What "listen" actually gives you is the **transcript**, not the sound. The SDK
+exposes `start_audio_asr()` (text) and nothing else — there is no raw PCM stream,
+no recording call, no way to monitor the microphone from this API. If real audio
+monitoring is wanted, the only route is a shell on the box (dropbear is listening
+on port 22) and a capture from its ALSA device.
+
+Typing in the box does not trigger the WASD bindings; key events from inputs are
+ignored by the binding handler.
