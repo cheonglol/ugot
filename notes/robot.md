@@ -226,3 +226,33 @@ pitch, roll, yaw, every servo angle and motor speed at 4 Hz, plus `/data`, `/csv
 and `/mark?name=...`. One poller thread owns the gRPC connection; HTTP handlers only
 read the buffer. Every run is saved to `runs/telemetry-<stamp>.csv`, which is
 gitignored.
+
+## Rebuild, 18:00: forward-wheel levers on ports 2 and 5
+
+The bus changed after the rebuild:
+
+| Port | Devices |
+|---|---|
+| 1 | 11, Infrared / TOF |
+| 2 | 21, servo — front-left wheel lever |
+| 3 | 31, motor — the only drive that turns the robot |
+| 5 | 51, reports as both servo and motor — front-right wheel lever |
+| 6 | 61, 62, 63, 64, 65 — neck |
+| 7 | 71, power |
+
+Sweeps over both levers, 18 positions total:
+
+| Joint | Range swept | Attitude span | Camera diff (noise 2.36) |
+|---|---|---|---|
+| 21 | -15 to +25 | 0.55 deg | 4.80 |
+| 51 | -38 to +2 | 0.07 deg | 12.45 |
+
+Both levers move their wheels, and the camera proves it. Neither moves the
+chassis by more than noise. Drive test: motor 31 gives 0.99 deg of yaw per 0.8 s
+pulse at speed 25; motor 51 gives 0.03.
+
+The camera frame at 18:03 shows a wheel at the left edge at floor level and a
+thick frame bar crossing the lower view. The body is resting on the frame, not on
+the wheels, so the wheels carry no weight and the drive motor has almost nothing
+to push against. Until the wheels sit below that frame contact, no lever position
+can "feel the ground" - there is no load transfer to detect.
