@@ -59,6 +59,7 @@ clamp = {"cmd": None, "status": None}      # "close" or "open", applied by the p
 tts = {"text": None, "voice": 0}            # typed speech, spoken by the poller
 listen = {"req": 0, "done": 0, "text": None, "t": 0.0}   # press-to-talk, ASR only
 _volume = {"v": None}
+batt = {"v": None, "chg": False, "t": 0.0}   # polled every 2 s
 
 # Arm motion shaping. A servo that is idle ramps up instead of snapping to full
 # speed; a joint already moving fast ignores a sudden reversal that arrives
@@ -130,7 +131,17 @@ def poller():
             except Exception:
                 pass
 
-            rec = {"t": now()}
+            # battery, every 2 s; the reading barely changes and the call is not free
+            if time.time() - batt["t"] > 2.0:
+                try:
+                    ps = bot.get_power_status()
+                    batt["v"] = int(ps[0])
+                    batt["chg"] = bool(ps[1]) or (len(ps) > 2 and ps[2] == 2)
+                except Exception:
+                    pass
+                batt["t"] = time.time()
+
+            rec = {"t": now(), "batt": batt["v"], "chg": batt["chg"]}
             try:
                 g = bot.read_gyro_data()
                 rec["pitch"] = round(float(g[0]), 2)
@@ -500,6 +511,7 @@ function load(){
     if(lt) document.getElementById('stat').innerHTML=
       `pitch <b>${lt.pitch}</b> roll <b>${lt.roll}</b> yaw <b>${lt.yaw}</b> `+
       `cmd <b>${l}/${r}</b> `+
+      (lt.batt!=null?`battery <b>${lt.batt}%${lt.chg?' ⚡':''}</b> `:'')+
       (lt.d11!==undefined?`distance <b>${lt.d11} cm</b>`:'');
   }).catch(()=>{});
 }
