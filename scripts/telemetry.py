@@ -215,8 +215,8 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>UGOT drive</ti
       <label>speed <input id="spd" type="range" min="10" max="90" value="45" style="width:100%"></label>
     </div>
     <div class="row">
-      <label><input type="checkbox" id="invl"> invert L</label>
-      <label><input type="checkbox" id="invr"> invert R</label>
+      <label><input type="checkbox" id="flip"> flip direction</label>
+      <label><input type="checkbox" id="swap"> swap L/R</label>
     </div>
     <div class="row"><span><kbd>arrows</kbd> or WASD. Release to stop.</span></div>
   </div>
@@ -231,6 +231,12 @@ const PANELS=[
 ];
 const COLORS=["#4ea1ff","#ff9f40","#43d17a","#e35d6a","#b07cff","#22d3ee"];
 let data=null, held={}, l=0, r=0;
+document.addEventListener('DOMContentLoaded',()=>{
+  const f=document.getElementById('flip'), s=document.getElementById('swap');
+  f.checked = localStorage.getItem('ugot.flip')==='1';
+  s.checked = localStorage.getItem('ugot.swap')==='1';
+  f.onchange = s.onchange = apply;
+});
 function last(){ return data && data.samples.length ? data.samples[data.samples.length-1] : null; }
 function keys(){ const x=last(); return x? Object.keys(x).filter(k=>k!=='t'&&k!=='cmd') : []; }
 function send(){
@@ -240,14 +246,18 @@ function send(){
 setInterval(()=>{ if(Object.values(held).some(Boolean)) send(); }, 200);
 function apply(){
   const base=+document.getElementById('spd').value;
-  const il=document.getElementById('invl').checked, ir=document.getElementById('invr').checked;
+  const flip=document.getElementById('flip'), swap=document.getElementById('swap');
+  localStorage.setItem('ugot.flip', flip.checked?'1':'0');
+  localStorage.setItem('ugot.swap', swap.checked?'1':'0');
   let L=0,R=0;
   if(held.up){L+=base;R+=base}
   if(held.down){L-=base;R-=base}
   if(held.left){L-=base;R+=base}
   if(held.right){L+=base;R-=base}
-  l=Math.max(-140,Math.min(140,L))*(il?-1:1);
-  r=Math.max(-140,Math.min(140,R))*(ir?-1:1);
+  if(swap.checked){ const t=L; L=R; R=t; }
+  const s=flip.checked?-1:1;
+  l=Math.max(-140,Math.min(140,L))*s;
+  r=Math.max(-140,Math.min(140,R))*s;
   document.querySelectorAll('.keys button').forEach(b=>{
     const k=b.dataset.k; b.classList.toggle('on',!!held[k]);
   });

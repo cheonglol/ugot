@@ -328,3 +328,29 @@ lock, repeat.
 Converges to a few degrees, worst case five seconds. `programs/00_neutral.py` now
 drives the neutral pose this way; every earlier script that used
 `turn_servo_angle` was commanding a joint that did not move.
+
+## Drive geometry, 19:05
+
+Asked to explain "left only moves two wheels": each motor drives a diagonal pair.
+Left command moves fore-right plus hind-left, which is one motor's pair. The other
+diagonal sits still. That is wiring, not software.
+
+Combo test through the webapp, 1 s each, measuring yaw and the distance sensor:
+
+| Command | dyaw | d distance |
+|---|---|---|
+| L+40 R+40 | -15.56 | +0.3 cm |
+| L+40 R-40 | -2.13 | -0.4 cm |
+| L-40 R+40 | +1.35 | +0.2 cm |
+| L-40 R-40 | +2.70 | +0.0 cm |
+
+Two facts. Same-direction commands spin the chassis harder than opposite ones, so
+the motors are mounted mirrored and one needs a polarity flip for straight travel.
+And the distance sensor never moves more than 0.4 cm in any combination, so the
+wheels are slipping rather than driving: nothing translates. Forward is not
+available until the wheels carry weight.
+
+Given that, direction is a live preference rather than a fact to compute. The page
+now carries **flip direction** and **swap L/R** toggles, persisted in
+localStorage, so the correct sign can be set by watching the robot instead of
+guessing at it from numbers.
