@@ -522,13 +522,17 @@ function load(){
 const DEF=[
   {ids:[62,63], key:'w', dir: 1, speed:20},
   {ids:[62,63], key:'s', dir:-1, speed:20},
+  {ids:[62,63], key:'[', dir: 1, speed:16},
+  {ids:[62,63], key:']', dir:-1, speed:16},
   {ids:[61],    key:'a', dir: 1, speed:18},
   {ids:[61],    key:'d', dir:-1, speed:18},
   {clamp:'close', key:' ', dir: 1, speed:20},
   {clamp:'open',  key:'Control', dir:-1, speed:20},
   {ids:[],      key:'n', dir: 1, speed:30, home:true}
 ];
-let bind=JSON.parse(localStorage.getItem('ugot.bind3')||'null')||DEF;
+let bind=JSON.parse(localStorage.getItem('ugot.bind3')||'null')||DEF.slice();
+// add any new default whose key is not already bound, so saved layouts gain it
+DEF.forEach(d=>{ if(!bind.some(b=>b.key===d.key)) bind.push(d); });
 let listening=null, jogHeld={};
 function saveBind(){ localStorage.setItem('ugot.bind3',JSON.stringify(bind)); }
 function keyName(k){ return k===' '?'space':(k==='Control'?'ctrl':k); }
