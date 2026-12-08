@@ -453,3 +453,15 @@ Every no-effect call is a form or kinematics call, and all of them depend on a
 model being selected on the robot's own screen. There is no SDK method to select
 it. So the arm cannot be raised "properly" with mechanical_move_axis until that
 screen step is done, and W/S has to remain a jog over raw servo speeds.
+
+## Four motors, 20:55
+
+Motor 21 appeared on the bus, so the drive map is now two motors per side:
+
+    left  = [21, 31]
+    right = [41, 51]
+
+Verified with a forward command: m21 -38, m31 -34, m41 -35, m51 -37. All four
+spin, so every corner has drive. Whether 21+31 really sit on the same physical
+side is unproven; if the robot still crabs instead of tracking straight, the
+pairing is wrong and the fix is to move one id between the lists.

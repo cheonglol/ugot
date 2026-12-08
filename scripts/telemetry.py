@@ -35,7 +35,7 @@ PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8765
 RATE = 8.0
 REFRESH = 15.0
 DEADMAN = 0.6
-DRIVE_MOTORS = {"l": 31, "r": 51}
+DRIVE_MOTORS = {"l": [21, 31], "r": [41, 51]}
 # Both motors are wired mirrored on this build: forward commands drove the robot
 # backwards and turning was reversed. Values here are the server-side polarity,
 # so a client sending +speed means "that side forward".
@@ -169,12 +169,10 @@ def poller():
                 # until a model is selected on the robot's own screen.
                 L, R = want
                 try:
-                    if L == 0 and R == 0:
-                        bot.turn_motor_speed(DRIVE_MOTORS["l"], 0)
-                        bot.turn_motor_speed(DRIVE_MOTORS["r"], 0)
-                    else:
-                        bot.turn_motor_speed(DRIVE_MOTORS["l"], int(L * DRIVE_INVERT["l"]))
-                        bot.turn_motor_speed(DRIVE_MOTORS["r"], int(R * DRIVE_INVERT["r"]))
+                    for m in DRIVE_MOTORS["l"]:
+                        bot.turn_motor_speed(m, int(L * DRIVE_INVERT["l"]))
+                    for m in DRIVE_MOTORS["r"]:
+                        bot.turn_motor_speed(m, int(R * DRIVE_INVERT["r"]))
                 except Exception:
                     pass
                 drive["applied"] = want
@@ -301,6 +299,7 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>UGOT drive</ti
       <label><input type="checkbox" id="swap"> swap L/R</label>
     </div>
     <div class="row">
+      <button class="chip" id="t21">21</button>
       <button class="chip" id="t31">31</button>
       <button class="chip" id="t41">41</button>
       <button class="chip" id="t51">51</button>
@@ -373,6 +372,7 @@ function pulse(m){
   const base=+document.getElementById('spd').value;
   fetch(`/spin?m=${m}&s=${base}&ms=1000`).catch(()=>{});
 }
+document.getElementById('t21').onclick=()=>pulse(21);
 document.getElementById('t31').onclick=()=>pulse(31);
 document.getElementById('t41').onclick=()=>pulse(41);
 document.getElementById('t51').onclick=()=>pulse(51);
