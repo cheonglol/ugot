@@ -206,3 +206,20 @@ Two things that do not work, both measured: `model_common_move(speed, turn)`
 produces zero motor output and zero yaw on this build, so the page drives the two
 motors directly. And the motors respond unevenly under load: command 60 gave 51
 and 47 back on the two motors.
+
+### Binding servos to keys
+
+Under the arrow keys there is a bindings list, one row per servo: the key chip,
+a direction button (`+` / `−`), and a speed slider. Click the key chip, press the
+key you want, done. Bindings persist in the browser's localStorage, so they
+survive a reload and stay per-machine.
+
+Defaults: **Ctrl** drives servo 62 (arm), **space** drives servo 64 (claw end).
+Holding the key jogs at the slider speed; releasing sends zero and locks the
+joint. The same 0.6 s deadman applies, so a closed tab ends every motion.
+
+Verified: `/jog?j=62&s=25` moved servo 62 from -84 to -68 in about a second and
+left the chassis at -0.5 pitch.
+
+Panels live in their own scroll box now (44 vh) rather than pushing the page, so
+the camera and the pad stay on screen while you scroll the graphs.

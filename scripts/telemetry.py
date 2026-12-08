@@ -52,6 +52,8 @@ marks = []
 devices = {}
 jpeg = {"bytes": None, "t": 0.0}
 drive = {"l": 0, "r": 0, "t": 0.0, "applied": (0, 0)}
+jog = {}            # joint id -> [speed, timestamp]
+jog_applied = {}    # joint id -> speed last sent to the servo
 t0 = time.time()
 
 
@@ -153,6 +155,23 @@ def poller():
                 drive["applied"] = want
                 rec["cmd"] = want
 
+            # arm and claw jogs, same deadman
+            with lock:
+                items = list(jog.items())
+            for j, (sp, ts) in items:
+                live = sp if (time.time() - ts) <= DEADMAN else 0
+                if jog_applied.get(j) == live:
+                    continue
+                try:
+                    if live == 0:
+                        bot.turn_servo_speed(int(j), 0)
+                        bot.stop_servo(int(j), lock=True)
+                    else:
+                        bot.turn_servo_speed(int(j), int(live))
+                except Exception:
+                    pass
+                jog_applied[j] = live
+
             with lock:
                 buf.append(rec)
             f.write(json.dumps(rec) + "\n")
@@ -175,6 +194,9 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>UGOT drive</ti
  .row{display:flex;gap:14px;flex-wrap:wrap;margin-top:8px;color:#9aa0a6;font-size:12px}
  .row b{color:#ddd}
  .panel{margin-top:12px}
+ #panels{max-height:44vh;overflow-y:auto;padding-right:4px}
+ #panels::-webkit-scrollbar{width:8px}
+ #panels::-webkit-scrollbar-thumb{background:#333;border-radius:4px}
  .ptitle{font-size:12px;color:#888}
  canvas{width:100%;display:block;background:#181818;border-radius:6px}
  .legend{display:flex;gap:16px;overflow-x:auto;white-space:nowrap;font-size:12px;color:#9aa0a6;margin-top:4px;padding-bottom:4px}
@@ -288,6 +310,58 @@ function load(){
       (lt.d11!==undefined?`distance <b>${lt.d11} cm</b>`:'');
   }).catch(()=>{});
 }
+/* ---- servo bindings: click a key chip, press the key you want ---- */
+const DEF={62:{key:'Control',dir:1,speed:30},64:{key:' ',dir:1,speed:30}};
+let bind=JSON.parse(localStorage.getItem('ugot.bind')||'null')||DEF;
+let listening=null, jogHeld={};
+function saveBind(){ localStorage.setItem('ugot.bind',JSON.stringify(bind)); }
+function keyName(k){ return k===' '?'space':(k==='Control'?'ctrl':k); }
+document.querySelector('.pad').insertAdjacentHTML('beforeend','<div id="bind"></div>');
+function buildBind(){
+  const host=document.getElementById('bind');
+  host.innerHTML='<div class="ptitle" style="margin-top:12px">servo bindings</div>';
+  Object.keys(bind).forEach(id=>{
+    const b=bind[id];
+    const row=document.createElement('div');
+    row.className='row'; row.style.marginTop='4px'; row.style.alignItems='center';
+    row.innerHTML=`<span style="min-width:34px">s${id}</span>
+      <button class="chip kb" data-id="${id}" style="min-width:64px">${listening==id?'press a key':keyName(b.key)}</button>
+      <button class="chip dir" data-id="${id}" style="min-width:28px">${b.dir>0?'+':'−'}</button>
+      <input class="spd2" data-id="${id}" type="range" min="10" max="60" value="${b.speed}" style="width:64px">`;
+    host.appendChild(row);
+  });
+  host.querySelectorAll('.kb').forEach(el=>el.onclick=()=>{listening=el.dataset.id;buildBind();});
+  host.querySelectorAll('.dir').forEach(el=>el.onclick=()=>{bind[el.dataset.id].dir*=-1;saveBind();buildBind();});
+  host.querySelectorAll('.spd2').forEach(el=>el.oninput=()=>{bind[el.dataset.id].speed=+el.value;saveBind();});
+}
+function setJog(id,on){
+  const b=bind[id]; if(!b) return;
+  const s=on? b.dir*b.speed : 0;
+  jogHeld[id]=s;
+  fetch(`/jog?j=${id}&s=${s}`).catch(()=>{});
+}
+document.addEventListener('keydown',e=>{
+  if(listening){
+    e.preventDefault();
+    bind[listening].key=e.key;
+    listening=null; saveBind(); buildBind();
+    return;
+  }
+  Object.keys(bind).forEach(id=>{
+    if(bind[id].key===e.key){ e.preventDefault(); setJog(id,true); }
+  });
+});
+document.addEventListener('keyup',e=>{
+  Object.keys(bind).forEach(id=>{
+    if(bind[id].key===e.key){ e.preventDefault(); setJog(id,false); }
+  });
+});
+setInterval(()=>{
+  Object.keys(jogHeld).forEach(id=>{
+    if(jogHeld[id]) fetch(`/jog?j=${id}&s=${jogHeld[id]}`).catch(()=>{});
+  });
+},150);
+buildBind();
 setInterval(load,400); load();
 </script></body></html>"""
 
@@ -329,6 +403,16 @@ class H(BaseHTTPRequestHandler):
                 drive["r"] = max(-140, min(140, int(float(q.get("r", ["0"])[0]))))
                 drive["t"] = time.time()
             self._send(200, json.dumps({"l": drive["l"], "r": drive["r"]}).encode())
+        elif u.path == "/jog":
+            try:
+                j = int(float(q.get("j", ["0"])[0]))
+                s = max(-60, min(60, int(float(q.get("s", ["0"])[0]))))
+            except ValueError:
+                self._send(400, b'{"error":"bad jog"}')
+                return
+            with lock:
+                jog[j] = [s, time.time()]
+            self._send(200, json.dumps({"j": j, "s": s}).encode())
         elif u.path == "/stop":
             with lock:
                 drive["l"] = drive["r"] = 0
