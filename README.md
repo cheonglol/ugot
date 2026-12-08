@@ -153,3 +153,20 @@ Recordings go to `runs/` (gitignored). Freeze one into the repo with:
 That writes a self-contained `docs/telemetry-<stamp>.html` — same chart, no server,
 opens from disk years later. `docs/telemetry-20261208-175906.html` is the first fire
 sequence, the run where neck joint 53 lifted the chassis 44 degrees.
+
+### What the live page shows
+
+Panels are built from the bus, not from a list in the code. On start the server
+calls `get_peripheral_devices_list()` and refreshes every 15 seconds, so a device
+plugged in mid-session gets its own line without a restart:
+
+| Panel | Contains | Axis |
+|---|---|---|
+| attitude | pitch, roll | -15..15 deg; yaw dashed on its own scale |
+| servo angles | every servo ID the controller reports | -180..180 deg |
+| motor speed | every motor ID | -140..140 |
+| distance | every Infrared/TOF ID, in cm | 0..250 |
+
+Panels stack down the page; there are no tabs. Legends scroll sideways when a
+family has more series than fit, so all of them stay listed instead of wrapping
+into the chart.

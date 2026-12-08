@@ -19,9 +19,16 @@ OUTD = os.path.join(HERE, "docs")
 os.makedirs(OUTD, exist_ok=True)
 
 rows = []
-with open(SRC) as f:
-    for r in csv.DictReader(f):
-        rows.append(r)
+if SRC.endswith(".jsonl"):
+    with open(SRC) as f:
+        for line in f:
+            line = line.strip()
+            if line:
+                rows.append(json.loads(line))
+else:
+    with open(SRC) as f:
+        for r in csv.DictReader(f):
+            rows.append(r)
 
 if not rows:
     raise SystemExit("empty csv")
