@@ -139,3 +139,52 @@ roll is inside what the floor does to a rigid chassis, and the lift joint's
 apparent dead zone below -3 is partly it pressing into pile. Leveling to 0.0 deg
 on carpet is not a meaningful target; on a hard floor the same angles will read
 different numbers.
+
+## Joint map after camera + gyro probing, 2026-12-08
+
+Every move was measured twice: image shift from the camera, and pitch, roll and
+yaw from the gyro. A joint only counts as "moves the body" when both agree.
+
+| Action | image dx,dy | dPitch | dRoll | dYaw | Verdict |
+|---|---|---|---|---|---|
+| idle, 1 s | 0, 0 | +0.01 | -0.00 | +0.00 | noise floor |
+| servo 21 +10 | +4, -4 | -5.52 | -8.06 | +3.46 | **moves the body** |
+| servo 51 +10 | 0, 0 | +0.29 | +0.37 | +0.23 | inert |
+| servo 52 +10 | 0, 0 | -0.08 | -0.42 | +0.27 | inert |
+| servo 53 +10 | 0, 0 | +0.12 | +0.02 | +0.17 | inert |
+| servo 54 +10 | 0, 0 | +0.06 | -0.10 | +0.10 | inert |
+| servo 55 +10 | 0, 0 | +0.08 | -0.13 | +0.04 | inert |
+| servo 61 +10 | 0, 0 | -0.44 | -0.08 | +0.21 | near inert |
+| motor 31, 0.8 s | +2, 0 | -0.09 | -0.02 | +1.15 | drives, turns the robot |
+| motor 61, 0.8 s | 0, 0 | +0.02 | +0.00 | +0.13 | does nothing |
+
+Joint 21 is the suspension/lift. 5.5 degrees of pitch and 8.1 degrees of roll per
+10 degrees of joint is the only real authority in the machine.
+
+## Leveling run with joint 21
+
+| step | joint | pitch | roll |
+|---|---|---|---|
+| start (hanging) | 27 | -12.50 | -9.43 |
+| after one move | 22 | -1.75 | -1.53 |
+| sweep 14 to 31 | 14-31 | -1.16 to -1.42 | -1.63 to -1.87 |
+
+From 14 to 31 the attitude is flat to within a quarter of a degree: the body has
+come to rest on the floor and the joint no longer carries it. Best seen was joint
+31, pitch -1.16, roll -1.87.
+
+So the residual is not a control problem. Pitch -1.2 and roll -1.9 is how the
+chassis sits on carpet once supported. Yaw drifts slowly, about +0.05 per move.
+
+## Calibration that made the camera usable
+
+- Exposure ramps for about 3 s after `open_camera()`. Measured brightness went
+  106.8 to 110.2. Every frame taken inside that window is untrustworthy; a still
+  scene read as 22.6 difference.
+- Modern approach: wait until brightness varies by under 0.4 across three
+  consecutive frames, normalise each frame to zero mean and unit variance, then
+  compare.
+- Noise floor after that: 2.29 mean, 2.75 max over successive pairs. Threshold
+  for "something moved": 5.0.
+- Edge maps are worse than normalised grey (7.8 vs 1.8), because exposure change
+  moves every edge.

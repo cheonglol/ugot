@@ -112,3 +112,23 @@ The Full Kit specification (ERXI101) has the same page layout and the same
 controller table, but its introduction paragraph is copy-pasted from the Basic Kit
 and still says "Basic Kit". Do not trust the model line on a listing that was
 derived from that paragraph; go by the code.
+
+## Rules when moving the robot
+
+Learned the hard way on this machine, keep them:
+
+1. **Check the gyro on every move, not just the camera.** The camera sees what
+   moved; the gyro says whether the body tilted. A move that changes neither is
+   not a move. Record pitch, roll and yaw before and after.
+2. **Wait for exposure before trusting the camera.** Brightness ramps for about
+   three seconds after `open_camera()`. Take frames only once it varies by under
+   0.4 across three consecutive reads.
+3. **Normalise frames before differencing.** Mean and standard deviation, then
+   compare. Raw grey gives a noise floor near 3; normalised gives 1.8.
+4. **One action per measurement.** Two joints at once and the table tells you
+   nothing.
+5. **Small steps on a linkage.** A 4 degree probe crossed the whole travel of the
+   lift and read "saturated" for a joint that works fine at 1 degree.
+6. **Trust the read-back over the command.** `read_servo_angle` matched the
+   command exactly every time; when it does not, the joint is stalled or the ID
+   is wrong.
