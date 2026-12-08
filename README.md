@@ -214,9 +214,19 @@ a direction button (`+` / `−`), and a speed slider. Click the key chip, press 
 key you want, done. Bindings persist in the browser's localStorage, so they
 survive a reload and stay per-machine.
 
-Defaults: **Ctrl** drives servo 62 (arm), **space** drives servo 64 (claw end).
-Holding the key jogs at the slider speed; releasing sends zero and locks the
-joint. The same 0.6 s deadman applies, so a closed tab ends every motion.
+Arrows move the robot. WASD moves the arm:
+
+| Key | Servo | Direction |
+|---|---|---|
+| w / s | 62 | + / − |
+| a / d | 63 | + / − |
+| space | 64 | + |
+| ctrl | 61 | + |
+
+Holding a key jogs at that row's slider speed; releasing sends zero and holds the
+joint. `+`/`−` flips direction, `×` deletes the row, and the add box takes any
+servo id. Bindings persist under `ugot.bind2` in localStorage, so a reload keeps
+them. The same 0.6 s deadman applies: a closed tab ends every motion.
 
 Verified: `/jog?j=62&s=25` moved servo 62 from -84 to -68 in about a second and
 left the chassis at -0.5 pitch.

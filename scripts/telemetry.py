@@ -183,10 +183,10 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>UGOT drive</ti
 <style>
  body{font:13px/1.5 system-ui,sans-serif;background:#111;color:#ddd;margin:0;padding:12px}
  h1{font-size:14px;font-weight:600;margin:0 0 8px}
- .top{display:flex;gap:12px;flex-wrap:wrap}
- .cam{flex:1 1 420px;min-width:320px}
- .cam img{width:100%;border-radius:6px;background:#000;display:block}
- .pad{flex:0 0 190px}
+ .top{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start}
+ .cam{flex:0 0 auto}
+ .cam img{width:400px;max-width:100%;border-radius:6px;background:#000;display:block}
+ .pad{flex:0 0 200px}
  .keys{display:grid;grid-template-columns:repeat(3,56px);grid-template-rows:repeat(2,56px);gap:6px}
  .keys button{background:#1e1e1e;border:1px solid #333;color:#ddd;border-radius:8px;font-size:18px;cursor:pointer}
  .keys button.on{background:#2a3a4d;border-color:#4ea1ff;color:#fff}
@@ -255,13 +255,11 @@ function apply(){
 }
 function setKey(k,v){ if(held[k]===v) return; held[k]=v; apply(); }
 document.addEventListener('keydown',e=>{
-  const m={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',
-           w:'up',s:'down',a:'left',d:'right'}[e.key];
+  const m={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right'}[e.key];
   if(m){ e.preventDefault(); setKey(m,true); }
 });
 document.addEventListener('keyup',e=>{
-  const m={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',
-           w:'up',s:'down',a:'left',d:'right'}[e.key];
+  const m={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right'}[e.key];
   if(m){ e.preventDefault(); setKey(m,false); }
 });
 document.querySelectorAll('.keys button').forEach(b=>{
@@ -310,50 +308,64 @@ function load(){
       (lt.d11!==undefined?`distance <b>${lt.d11} cm</b>`:'');
   }).catch(()=>{});
 }
-/* ---- servo bindings: click a key chip, press the key you want ---- */
-const DEF={62:{key:'Control',dir:1,speed:30},64:{key:' ',dir:1,speed:30}};
-let bind=JSON.parse(localStorage.getItem('ugot.bind')||'null')||DEF;
+/* ---- servo bindings: WASD drives the arm, click a chip to rebind ---- */
+const DEF=[
+  {id:62,key:'w',dir: 1,speed:30},
+  {id:62,key:'s',dir:-1,speed:30},
+  {id:63,key:'a',dir: 1,speed:30},
+  {id:63,key:'d',dir:-1,speed:30},
+  {id:64,key:' ',dir: 1,speed:30},
+  {id:61,key:'Control',dir:1,speed:30}
+];
+let bind=JSON.parse(localStorage.getItem('ugot.bind2')||'null')||DEF;
 let listening=null, jogHeld={};
-function saveBind(){ localStorage.setItem('ugot.bind',JSON.stringify(bind)); }
+function saveBind(){ localStorage.setItem('ugot.bind2',JSON.stringify(bind)); }
 function keyName(k){ return k===' '?'space':(k==='Control'?'ctrl':k); }
 document.querySelector('.pad').insertAdjacentHTML('beforeend','<div id="bind"></div>');
 function buildBind(){
   const host=document.getElementById('bind');
-  host.innerHTML='<div class="ptitle" style="margin-top:12px">servo bindings</div>';
-  Object.keys(bind).forEach(id=>{
-    const b=bind[id];
+  host.innerHTML='<div class="ptitle" style="margin-top:12px">arm bindings <span style="color:#555">(wasd, click to rebind)</span></div>';
+  bind.forEach((b,i)=>{
     const row=document.createElement('div');
     row.className='row'; row.style.marginTop='4px'; row.style.alignItems='center';
-    row.innerHTML=`<span style="min-width:34px">s${id}</span>
-      <button class="chip kb" data-id="${id}" style="min-width:64px">${listening==id?'press a key':keyName(b.key)}</button>
-      <button class="chip dir" data-id="${id}" style="min-width:28px">${b.dir>0?'+':'−'}</button>
-      <input class="spd2" data-id="${id}" type="range" min="10" max="60" value="${b.speed}" style="width:64px">`;
+    row.innerHTML=`<span style="min-width:34px">s${b.id}</span>
+      <button class="chip kb" data-i="${i}" style="min-width:60px">${listening===i?'press a key':keyName(b.key)}</button>
+      <button class="chip dir" data-i="${i}" style="min-width:26px">${b.dir>0?'+':'−'}</button>
+      <input class="spd2" data-i="${i}" type="range" min="10" max="60" value="${b.speed}" style="width:56px">
+      <button class="chip del" data-i="${i}" style="min-width:24px">×</button>`;
     host.appendChild(row);
   });
-  host.querySelectorAll('.kb').forEach(el=>el.onclick=()=>{listening=el.dataset.id;buildBind();});
-  host.querySelectorAll('.dir').forEach(el=>el.onclick=()=>{bind[el.dataset.id].dir*=-1;saveBind();buildBind();});
-  host.querySelectorAll('.spd2').forEach(el=>el.oninput=()=>{bind[el.dataset.id].speed=+el.value;saveBind();});
+  const add=document.createElement('div');
+  add.className='row'; add.style.marginTop='6px';
+  add.innerHTML='<span style="color:#666">add</span><input id="newid" class="chip" style="width:44px;text-align:center" placeholder="62"><button class="chip" id="addbtn">+</button>';
+  host.appendChild(add);
+  host.querySelectorAll('.kb').forEach(el=>el.onclick=()=>{listening=+el.dataset.i;buildBind();});
+  host.querySelectorAll('.dir').forEach(el=>el.onclick=()=>{bind[+el.dataset.i].dir*=-1;saveBind();buildBind();});
+  host.querySelectorAll('.spd2').forEach(el=>el.oninput=()=>{bind[+el.dataset.i].speed=+el.value;saveBind();});
+  host.querySelectorAll('.del').forEach(el=>el.onclick=()=>{bind.splice(+el.dataset.i,1);saveBind();buildBind();});
+  document.getElementById('addbtn').onclick=()=>{
+    const v=+document.getElementById('newid').value;
+    if(v){ bind.push({id:v,key:'',dir:1,speed:30}); saveBind(); buildBind(); }
+  };
 }
-function setJog(id,on){
-  const b=bind[id]; if(!b) return;
-  const s=on? b.dir*b.speed : 0;
-  jogHeld[id]=s;
-  fetch(`/jog?j=${id}&s=${s}`).catch(()=>{});
+function setJog(id,on,speed){
+  jogHeld[id]=on?speed:0;
+  fetch(`/jog?j=${id}&s=${jogHeld[id]}`).catch(()=>{});
 }
 document.addEventListener('keydown',e=>{
-  if(listening){
+  if(listening!==null){
     e.preventDefault();
     bind[listening].key=e.key;
     listening=null; saveBind(); buildBind();
     return;
   }
-  Object.keys(bind).forEach(id=>{
-    if(bind[id].key===e.key){ e.preventDefault(); setJog(id,true); }
+  bind.forEach(b=>{
+    if(b.key && b.key===e.key){ e.preventDefault(); setJog(b.id,true,b.dir*b.speed); }
   });
 });
 document.addEventListener('keyup',e=>{
-  Object.keys(bind).forEach(id=>{
-    if(bind[id].key===e.key){ e.preventDefault(); setJog(id,false); }
+  bind.forEach(b=>{
+    if(b.key && b.key===e.key){ e.preventDefault(); setJog(b.id,false,0); }
   });
 });
 setInterval(()=>{
