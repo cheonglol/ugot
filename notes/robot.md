@@ -113,3 +113,29 @@ Rotating the robot 180 degrees about vertical in place tells them apart: a
 table tilt inverts the pitch and roll signs, a fixed offset keeps them.
 
 Pose frozen at joint 61 = -9: pitch -1.15, roll -1.96.
+
+## Camera, 2026-12-08
+
+| Field | Value |
+|---|---|
+| API | `open_camera()`, then `read_camera_data()` |
+| Payload | raw JPEG **bytes** (18507 bytes on the first frame), not the base64 string the docs promise |
+| Decoded size | 640 × 480 RGB, downscaled from the 1 MP sensor |
+| Latency | frame available on the first read after `open_camera()` |
+| Mount | low, near the front of the chassis, looking forward |
+| In peripheral list | no — it is on USB-C, not the UBT bus |
+
+`scripts/snapshot.py` saves a frame; PIL decodes it, so numpy and opencv are not
+needed for stills. `scripts/visual_probe.py` needs both and uses camera motion to
+classify joints.
+
+## The floor is carpet
+
+The first camera frame shows carpet, a desk with a glass top, a window with
+blinds, and two cardboard boxes. The surface under the wheels is soft.
+
+That matters for leveling. Carpet compresses unevenly, so a couple of degrees of
+roll is inside what the floor does to a rigid chassis, and the lift joint's
+apparent dead zone below -3 is partly it pressing into pile. Leveling to 0.0 deg
+on carpet is not a meaningful target; on a hard floor the same angles will read
+different numbers.
