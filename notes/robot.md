@@ -62,3 +62,24 @@ matter:
 - **8800** — `_uExplore_channel_server._tcp`, the port mDNS advertises. This is
   the channel the uCode/uPython tools and the mobile app use.
 - **50051** — the gRPC port the Python SDK actually connects to.
+
+## Joint roles, 2026-12-08
+
+Owner's description: several servos drive an arm, two or three serve the wheels,
+and the front pair of wheels can be raised and lowered.
+
+Measured, by probing each ID and watching pitch and roll:
+
+| ID | Behaviour | Best guess |
+|---|---|---|
+| 61 | strongest pitching joint: -0.81 deg body per deg joint at a 4 deg probe, but only 0.05-0.10 per deg at a 1 deg probe | front-wheel lift, near the end of its travel |
+| 53 | drifts 2-3 deg at rest with nothing commanded | free joint, not holding |
+| 21 | drifts slowly, slope 0.03 pitch / -0.09 roll | arm joint, unloaded |
+| 51, 52, 54, 55 | hold position, no body tilt when moved | arm joints, off the ground |
+
+The slope shrinking by an order of magnitude between a 4 deg probe and a 1 deg
+probe is the signature of a linkage at its stop, not a broken servo. The trim
+therefore converges to about 1 degree and no further.
+
+Roll of about 2 deg is not addressable: no joint that holds position changes it,
+so it comes from how the chassis sits, not from a servo angle.
