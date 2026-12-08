@@ -574,26 +574,29 @@ function load(){
 const DEF=[
   {ids:[62,63], key:'w', dir: 1, speed:20},
   {ids:[62,63], key:'s', dir:-1, speed:20},
-  {ids:[61], key:'q', dir: 1, speed:16},
-  {ids:[61], key:'e', dir:-1, speed:16},
+  {motors:[31,21], key:'[', dir: 1, speed:35},
+  {motors:[31,21], key:']', dir:-1, speed:35},
   {ids:[61],    key:'a', dir: 1, speed:18},
   {ids:[61],    key:'d', dir:-1, speed:18},
   {clamp:'close', key:' ', dir: 1, speed:20},
   {clamp:'open',  key:'Control', dir:-1, speed:20},
   {ids:[],      key:'n', dir: 1, speed:30, home:true}
 ];
-let bind=JSON.parse(localStorage.getItem('ugot.bind6')||'null')||DEF.slice();
+let bind=JSON.parse(localStorage.getItem('ugot.bind7')||'null')||DEF.slice();
 // add any new default whose key is not already bound, so saved layouts gain it
 DEF.forEach(d=>{ if(!bind.some(b=>b.key===d.key)) bind.push(d); });
 let listening=null, jogHeld={};
-function saveBind(){ localStorage.setItem('ugot.bind6',JSON.stringify(bind)); }
+function saveBind(){ localStorage.setItem('ugot.bind7',JSON.stringify(bind)); }
 function keyName(k){ return k===' '?'space':(k==='Control'?'ctrl':k); }
 document.querySelector('.pad').insertAdjacentHTML('beforeend','<div id="bind"></div>');
 function buildBind(){
   const host=document.getElementById('bind');
   host.innerHTML='<div class="ptitle" style="margin-top:12px">bindings <span style="color:#555">(click a key to rebind)</span></div>';
   bind.forEach((b,i)=>{
-    const label = b.home ? 'home' : (b.clamp ? ('clamp '+b.clamp) : ('s'+b.ids.join('+')));
+    const label = b.home ? 'home'
+                 : b.clamp ? ('clamp '+b.clamp)
+                 : b.motors ? ('m'+b.motors.join('+'))
+                 : ('s'+b.ids.join('+'));
     const row=document.createElement('div');
     row.className='row'; row.style.marginTop='4px'; row.style.alignItems='center';
     row.innerHTML=`<span style="min-width:46px">${label}</span>
@@ -620,6 +623,11 @@ function setJog(id,on,speed){
   jogHeld[id]=on?speed:0;
   fetch(`/jog?j=${id}&s=${jogHeld[id]}`).catch(()=>{});
 }
+const motorHeld={};   /* motor id -> speed, while a key is held */
+function setMotorLogin(m,speed){
+  motorHeld[m]=speed;
+  fetch(`/spin?m=${m}&s=${speed}&ms=${speed?600:1}`).catch(()=>{});
+}
 document.addEventListener('keydown',e=>{
   const tag=(e.target.tagName||'').toUpperCase();
   if(tag==='INPUT'||tag==='SELECT'||tag==='TEXTAREA') return;
@@ -631,6 +639,7 @@ document.addEventListener('keydown',e=>{
       e.preventDefault();
       if(b.home){ fetch('/neutral').catch(()=>{}); return; }
       if(b.clamp){ fetch(`/clamp?state=${b.clamp}`).catch(()=>{}); return; }
+      if(b.motors){ b.motors.forEach(m=>setMotorLogin(m,b.dir*b.speed)); return; }
       b.ids.forEach(id=>setJog(id,true,b.dir*b.speed));
     }
   });
@@ -641,13 +650,17 @@ document.addEventListener('keyup',e=>{
   bind.forEach(b=>{
     if(b.key && b.key===e.key && !b.home && !b.clamp){
       e.preventDefault();
-      b.ids.forEach(id=>setJog(id,false,0));
+      if(b.motors){ b.motors.forEach(m=>setMotorLogin(m,0)); }
+      else { b.ids.forEach(id=>setJog(id,false,0)); }
     }
   });
 });
 setInterval(()=>{
   Object.keys(jogHeld).forEach(id=>{
     if(jogHeld[id]) fetch(`/jog?j=${id}&s=${jogHeld[id]}`).catch(()=>{});
+  });
+  Object.keys(motorHeld).forEach(m=>{
+    if(motorHeld[m]) fetch(`/spin?m=${m}&s=${motorHeld[m]}&ms=600`).catch(()=>{});
   });
 },150);
 buildBind();
