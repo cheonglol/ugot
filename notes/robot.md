@@ -390,3 +390,22 @@ The bus now reports motors 31, 41 and 51. One second at 45 each:
 Motor 41 is the one that turns the machine now. None of them translate: the
 distance sensor moves 0.2 cm at most, so the wheels are still slipping rather
 than gripping.
+
+## All three motors spin free, 19:55
+
+Two seconds per motor at speed 60:
+
+| Motor | Commanded | Measured | dyaw | d distance |
+|---|---|---|---|---|
+| 41 | 60 | 58 | -0.17 | +0.1 cm |
+| 31 | 60 | 58 | +0.29 | +0.1 cm |
+| 51 | 60 | 58 | +0.09 | -0.1 cm |
+
+All three reach full speed, so none of them is stalled or disconnected
+electrically, and none moves the chassis. The controller is driving three motors;
+the question is which of them have wheels on the end, and that cannot be answered
+from the telemetry. The earlier +3.42 yaw reading on motor 41 did not reproduce
+and was almost certainly settling noise.
+
+The page now has a spin button per motor (31, 41, 51) that runs one motor for a
+second, so motor-to-wheel mapping can be done by eye in three presses.

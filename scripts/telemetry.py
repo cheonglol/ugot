@@ -54,6 +54,7 @@ jpeg = {"bytes": None, "t": 0.0}
 drive = {"l": 0, "r": 0, "t": 0.0, "applied": (0, 0)}
 jog = {}            # joint id -> dict(target, ts, v, sent)
 goal = {}           # joint id -> [target angle, timestamp] for /neutral
+spin = {"m": None, "s": 0, "until": 0.0}   # one-motor test pulse
 # Arm motion shaping. A servo that is idle ramps up instead of snapping to full
 # speed; a joint already moving fast ignores a sudden reversal that arrives
 # inside GRACE, because that is usually a late packet rather than a real command.
@@ -197,6 +198,24 @@ def poller():
                 with lock:
                     jog[j].update(v=v, sent=d["sent"])
 
+            # one-motor test pulse: spin m at s until "until", then stop
+            with lock:
+                sp = dict(spin)
+            if sp["m"] is not None:
+                if time.time() < sp["until"]:
+                    try:
+                        bot.turn_motor_speed(int(sp["m"]), int(sp["s"]))
+                    except Exception:
+                        pass
+                else:
+                    try:
+                        bot.turn_motor_speed(int(sp["m"]), 0)
+                        bot.stop_motor(int(sp["m"]), lock=False)
+                    except Exception:
+                        pass
+                    with lock:
+                        spin["m"] = None
+
             # position goal: one joint at a time, small pulses, settle between.
             # Driving several at once made the chain chase itself (61 overshot by
             # 170 degrees), because each joint changes its neighbour's load.
@@ -282,8 +301,10 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>UGOT drive</ti
       <label><input type="checkbox" id="swap"> swap L/R</label>
     </div>
     <div class="row">
-      <button class="chip" id="tL">test motor 31</button>
-      <button class="chip" id="tR">test motor 51</button>
+      <button class="chip" id="t31">31</button>
+      <button class="chip" id="t41">41</button>
+      <button class="chip" id="t51">51</button>
+      <span style="color:#666;align-self:center">spin 1 s</span>
     </div>
     <div class="row"><span><kbd>arrows</kbd> or WASD. Release to stop.</span></div>
   </div>
@@ -348,16 +369,13 @@ document.querySelectorAll('.keys button').forEach(b=>{
   b.addEventListener('pointerleave',()=>setKey(b.dataset.k,false));
 });
 window.addEventListener('blur',()=>{held={};apply();});
-function pulse(side){
+function pulse(m){
   const base=+document.getElementById('spd').value;
-  const s=document.getElementById('flip').checked?-1:1;
-  const body= side==='l' ? `l=${base*s}&r=0` : `l=0&r=${base*s}`;
-  let n=0;
-  const id=setInterval(()=>{ fetch(`/drive?${body}`).catch(()=>{});
-    if(++n>6){ clearInterval(id); fetch('/stop').catch(()=>{}); } },150);
+  fetch(`/spin?m=${m}&s=${base}&ms=1000`).catch(()=>{});
 }
-document.getElementById('tL').onclick=()=>pulse('l');
-document.getElementById('tR').onclick=()=>pulse('r');
+document.getElementById('t31').onclick=()=>pulse(31);
+document.getElementById('t41').onclick=()=>pulse(41);
+document.getElementById('t51').onclick=()=>pulse(51);
 function drawPanel(p){
   const ks=keys().filter(p.pick); const box=document.getElementById('box-'+p.id);
   if(!ks.length){ if(box) box.remove(); return; }
@@ -530,6 +548,19 @@ class H(BaseHTTPRequestHandler):
                     cur["target"] = s
                     cur["ts"] = time.time()
             self._send(200, json.dumps({"j": j, "s": s, "ignored": ignore}).encode())
+        elif u.path == "/spin":
+            try:
+                m = int(float(q.get("m", ["0"])[0]))
+                s = max(-140, min(140, int(float(q.get("s", ["45"])[0]))))
+                ms = max(200, min(5000, int(float(q.get("ms", ["1500"])[0]))))
+            except ValueError:
+                self._send(400, b'{"error":"bad spin"}')
+                return
+            with lock:
+                spin["m"] = m
+                spin["s"] = s
+                spin["until"] = time.time() + ms / 1000.0
+            self._send(200, json.dumps({"m": m, "s": s, "ms": ms}).encode())
         elif u.path == "/neutral":
             path = os.path.join(HERE, "poses", "neutral.json")
             if not os.path.exists(path):
