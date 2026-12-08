@@ -433,3 +433,23 @@ Verified on joint 63 with 1 s holds at speed 40:
 
 Both directions move, and the joint stops at the mechanical limit instead of
 grinding into it.
+
+## Why the arrows died, 20:40
+
+I routed /drive through wheelleg_move_turn. Measured: that call returns without
+raising and moves nothing, so the try/except fallback never fired and the arrows
+went dead. Reverted to raw motor speeds; verified /drive?l=40&r=0 spins motor 31
+to -30 and back.
+
+The pattern is now clear and worth stating once:
+
+| Call | Result |
+|---|---|
+| turn_motor_speed, turn_servo_speed, stop/read | works |
+| mechanical_clamp_close / release | wired, untested |
+| wheelleg_*, mecanum_*, model_common_move, mechanical_move_axis | accepted, no effect |
+
+Every no-effect call is a form or kinematics call, and all of them depend on a
+model being selected on the robot's own screen. There is no SDK method to select
+it. So the arm cannot be raised "properly" with mechanical_move_axis until that
+screen step is done, and W/S has to remain a jog over raw servo speeds.

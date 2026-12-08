@@ -164,64 +164,21 @@ def poller():
             age = time.time() - ts
             want = (l, r) if age <= DEADMAN else (0, 0)
             if want != drive["applied"]:
+                # Raw motor speeds: the only drive path that actually moves this
+                # robot today. The wheelleg_* form calls are accepted and ignored
+                # until a model is selected on the robot's own screen.
                 L, R = want
-                lin = (L + R) / 2.0            # forward
-                ang = (R - L) / 2.0            # turn
                 try:
-                    if lin == 0 and ang == 0:
-                        bot.stop_chassis()
-                    elif abs(lin) >= abs(ang):
-                        # documented form call: wheel-legged robot, direction 0 fwd 1 back
-                        bot.wheelleg_move_turn(0 if lin > 0 else 1,
-                                               max(5, min(80, abs(int(lin)))),
-                                               2 if ang >= 0 else 3,
-                                               max(5, min(80, abs(int(ang)) or 5)))
+                    if L == 0 and R == 0:
+                        bot.turn_motor_speed(DRIVE_MOTORS["l"], 0)
+                        bot.turn_motor_speed(DRIVE_MOTORS["r"], 0)
                     else:
-                        bot.wheelleg_turn_speed(2 if ang > 0 else 3,
-                                                max(5, min(80, abs(int(ang)))))
-                except Exception:
-                    # fall back to raw motor speeds if the form call fails
-                    try:
                         bot.turn_motor_speed(DRIVE_MOTORS["l"], int(L * DRIVE_INVERT["l"]))
                         bot.turn_motor_speed(DRIVE_MOTORS["r"], int(R * DRIVE_INVERT["r"]))
-                    except Exception:
-                        pass
+                except Exception:
+                    pass
                 drive["applied"] = want
                 rec["cmd"] = want
-
-            # arm and claw jogs: ramp, deadman, and a grace window
-            nowt = time.time()
-            with lock:
-                items = [(j, dict(d)) for j, d in jog.items()]
-            dt = 1.0 / RATE
-            for j, d in items:
-                target = d["target"] if (nowt - d["ts"]) <= DEADMAN else 0
-                v = d["v"]
-                if v < target:
-                    v = min(target, v + JOG_ACCEL * dt)
-                elif v > target:
-                    v = max(target, v - JOG_ACCEL * dt)
-                d["v"] = v
-                sent = int(round(v))
-                if sent != 0 and abs(sent) < JOG_KICK:
-                    sent = JOG_KICK if sent > 0 else -JOG_KICK
-                # never drive further into a mechanical stop
-                ang = rec.get("s%d" % j)
-                if ang is not None:
-                    if ang >= 172 and sent > 0:
-                        sent = 0
-                    elif ang <= -172 and sent < 0:
-                        sent = 0
-                if sent != d["sent"] or (sent == 0 and d["sent"] != 0):
-                    try:
-                        bot.turn_servo_speed(int(j), sent)
-                        if sent == 0:
-                            bot.stop_servo(int(j), lock=True)
-                    except Exception:
-                        pass
-                    d["sent"] = sent
-                with lock:
-                    jog[j].update(v=v, sent=d["sent"])
 
             # clamp: real open/close on the Clamp device, not a servo angle
             with lock:
