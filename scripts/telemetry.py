@@ -544,6 +544,7 @@ document.getElementById('saybtn').onclick=()=>{
   if(!text) return;
   fetch(`/say?text=${encodeURIComponent(text)}&voice=${document.getElementById('voice').value}`).catch(()=>{});
   el.value='';
+  el.blur();   // otherwise the input keeps focus and every key is swallowed
 };
 document.getElementById('saytext').addEventListener('keydown',e=>{
   if(e.key==='Enter'){ e.preventDefault(); e.stopPropagation(); document.getElementById('saybtn').click(); }
@@ -552,6 +553,8 @@ document.getElementById('listenbtn').onclick=()=>{
   fetch('/listen').catch(()=>{});
   document.getElementById('heard').textContent='listening...';
 };
+document.querySelector('.cam').addEventListener('pointerdown',()=>document.activeElement.blur());
+document.querySelector('.pad').addEventListener('pointerdown',()=>document.activeElement.blur());
 document.getElementById('vol').onchange=e=>{
   fetch(`/volume?v=${e.target.value}`).catch(()=>{});
 };
@@ -579,11 +582,11 @@ const DEF=[
   {clamp:'open',  key:'Control', dir:-1, speed:20},
   {ids:[],      key:'n', dir: 1, speed:30, home:true}
 ];
-let bind=JSON.parse(localStorage.getItem('ugot.bind3')||'null')||DEF.slice();
+let bind=JSON.parse(localStorage.getItem('ugot.bind5')||'null')||DEF.slice();
 // add any new default whose key is not already bound, so saved layouts gain it
 DEF.forEach(d=>{ if(!bind.some(b=>b.key===d.key)) bind.push(d); });
 let listening=null, jogHeld={};
-function saveBind(){ localStorage.setItem('ugot.bind3',JSON.stringify(bind)); }
+function saveBind(){ localStorage.setItem('ugot.bind5',JSON.stringify(bind)); }
 function keyName(k){ return k===' '?'space':(k==='Control'?'ctrl':k); }
 document.querySelector('.pad').insertAdjacentHTML('beforeend','<div id="bind"></div>');
 function buildBind(){
