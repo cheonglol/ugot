@@ -193,6 +193,38 @@ def poller():
                 drive["applied"] = want
                 rec["cmd"] = want
 
+            # joint jogs: ramp up, honour the deadman, and re-send every tick.
+            # Re-sending matters: a single speed command makes the servo time out
+            # and stop, so a held key moved the arm once and then nothing.
+            with lock:
+                jitems = [(j, dict(d)) for j, d in jog.items()]
+            jdt = 1.0 / RATE
+            for j, d in jitems:
+                target = d["target"] if (time.time() - d["ts"]) <= DEADMAN else 0
+                v = d["v"]
+                if v < target:
+                    v = min(target, v + JOG_ACCEL * jdt)
+                elif v > target:
+                    v = max(target, v - JOG_ACCEL * jdt)
+                sent = int(round(v))
+                if sent and abs(sent) < JOG_KICK:
+                    sent = JOG_KICK if sent > 0 else -JOG_KICK
+                ang = rec.get("s%d" % j)
+                if ang is not None:
+                    if ang >= 172 and sent > 0:
+                        sent = 0
+                    elif ang <= -172 and sent < 0:
+                        sent = 0
+                try:
+                    bot.turn_servo_speed(int(j), sent)
+                    if sent == 0 and d["sent"] != 0:
+                        bot.stop_servo(int(j), lock=True)
+                except Exception:
+                    pass
+                with lock:
+                    if j in jog:
+                        jog[j].update(v=v, sent=sent)
+
             # volume, applied once when it changes
             with lock:
                 vol = _volume["v"]
@@ -365,6 +397,10 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>UGOT drive</ti
       <label><input type="checkbox" id="swap"> swap L/R</label>
     </div>
     <div class="row">
+      <button class="chip" id="armUp" title="raise whole arm">arm &uarr;</button>
+      <button class="chip" id="armDn" title="lower whole arm">arm &darr;</button>
+    </div>
+    <div class="row">
       <button class="chip" id="t21">21</button>
       <button class="chip" id="t31">31</button>
       <button class="chip" id="t41">41</button>
@@ -443,6 +479,17 @@ function pulse(m){
   const base=+document.getElementById('spd').value;
   fetch(`/spin?m=${m}&s=${base}&ms=1000`).catch(()=>{});
 }
+const ARM_ALL=[61,62,63,64];
+function armAll(dir,on){
+  const spd=+document.getElementById('spd').value;
+  ARM_ALL.forEach(id=>setJog(id,on,dir*Math.min(22,spd)));
+}
+['armUp','armDn'].forEach((id,i)=>{
+  const el=document.getElementById(id);
+  el.addEventListener('pointerdown',()=>armAll(i===0?1:-1,true));
+  el.addEventListener('pointerup',()=>armAll(1,false));
+  el.addEventListener('pointerleave',()=>armAll(1,false));
+});
 document.getElementById('t21').onclick=()=>pulse(21);
 document.getElementById('t31').onclick=()=>pulse(31);
 document.getElementById('t41').onclick=()=>pulse(41);
@@ -524,8 +571,8 @@ function load(){
 const DEF=[
   {ids:[62,63], key:'w', dir: 1, speed:20},
   {ids:[62,63], key:'s', dir:-1, speed:20},
-  {ids:[62,63], key:'[', dir: 1, speed:16},
-  {ids:[62,63], key:']', dir:-1, speed:16},
+  {ids:[61,62,63,64], key:'[', dir: 1, speed:16},
+  {ids:[61,62,63,64], key:']', dir:-1, speed:16},
   {ids:[61],    key:'a', dir: 1, speed:18},
   {ids:[61],    key:'d', dir:-1, speed:18},
   {clamp:'close', key:' ', dir: 1, speed:20},

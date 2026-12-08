@@ -490,3 +490,15 @@ now do what they say.
 Separately, motors report 2-3 units of speed when commanded 40, and the battery
 is at 29 percent. The drive is stalling, not mis-mapped. Charge before trusting
 any further drive measurement.
+
+## The jog handler had been deleted, 22:10
+
+Adding the neutral routine replaced a block that happened to contain the joint
+jog loop. From that commit onward, W/S, A/D, [ and ] sent HTTP requests that the
+server accepted and never applied. The arm was not stuck - nothing was driving it.
+
+Restored, and it now re-sends the speed every tick instead of only on change,
+because a single speed command lets the servo time out and stop.
+
+Verified: jog 63 at +35 for 1.2 s moved it from +69 to -127, and 61, 62 and 64
+moved with it.
