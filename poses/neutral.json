@@ -1,0 +1,34 @@
+{
+  "generated": "2026-12-08T10:11:55Z",
+  "device": "UGOT_0638",
+  "kind": "neutral",
+  "note": "Port 6 is the arm chain, gripper at the end. The arm dropped after the first recording, so this is the pose it actually rests in now. It is recorded as neutral because it is where the machine physically sits, not because it is a good working pose.",
+  "arm": {
+    "61": -92.0,
+    "62": -131.0,
+    "63": 102.0,
+    "64": 55.0,
+    "65": 27.0
+  },
+  "levers": {
+    "21": 23.0,
+    "51": -2.0
+  },
+  "attitude_pitch_roll_yaw": [
+    -3.0,
+    -2.24,
+    90.8
+  ],
+  "verified": {
+    "arm_hold_drift_deg": 1.0,
+    "settle_score_deg": 19.38
+  },
+  "arm_dropped": true,
+  "drift_vs_previous": {
+    "61": 3.0,
+    "62": -24.0,
+    "63": 38.0,
+    "64": 8.0,
+    "65": 0.0
+  }
+}

@@ -256,3 +256,26 @@ thick frame bar crossing the lower view. The body is resting on the frame, not o
 the wheels, so the wheels carry no weight and the drive motor has almost nothing
 to push against. Until the wheels sit below that frame contact, no lever position
 can "feel the ground" - there is no load transfer to detect.
+
+## The arm is a leg, 18:20
+
+The port-6 arm dropped between two recordings: joint 62 moved -24 degrees and 63
+moved +38 without a command, between two reads minutes apart. The chassis
+attitude improved at the same time, from pitch -10.6 roll -8.2 to pitch -3.0
+roll -2.2.
+
+That is the answer to "why will it not level". The arm is a third contact point.
+While it hangs, it either props the body up on one side or holds it tilted; when
+it drops to the floor the body settles closer to flat. Moving joint 62 up by 30
+degrees improved the score by 3.7 degrees in the same way, because that lifts the
+arm off the floor.
+
+Consequences:
+
+- Neutral is a resting stance, not a commanded pose. `poses/neutral.json` now
+  records the dropped pose: arm 61 -92, 62 -131, 63 +102, 64 +55, 65 +27; levers
+  21 +23, 51 -2; attitude pitch -3.0, roll -2.2.
+- The servos do not hold the chain's weight. It dropped under gravity, so any
+  pose that puts load on the arm will sag unless the joints are driven against it.
+- Leveling with the levers cannot win while the arm is a contact point. Either the
+  arm is lifted clear, or it is the stance and the levers trim around it.
