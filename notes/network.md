@@ -7,7 +7,7 @@ Discovered 2026-12-08 from `cachyos-sdp480` on `wlan0 192.168.100.140/24`.
 | IPv4 | 192.168.100.46 |
 | mDNS name | UGOT0638.local |
 | MAC | 64:82:14:8B:06:38 |
-| Control channel | TCP 8800, `_uExplore_channel_server._tcp` |
+| Control channel | TCP 8800 (mDNS advertised) and TCP 50051 (SDK gRPC, both open) |
 | Advertised version | `version=v1.15.2.1`, `model=box` |
 | SSH | TCP 22, `SSH-2.0-dropbear_2024.86` |
 | SFTP | advertised over mDNS by avahi |

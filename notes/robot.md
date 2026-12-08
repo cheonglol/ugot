@@ -1,0 +1,64 @@
+# Live inventory, 2026-12-08
+
+Read from the robot over the SDK at `192.168.100.46:50051`. Read-only pass:
+angle and speed read-back, nothing commanded to move.
+
+| Field | Value |
+|---|---|
+| Device name | UGOT_0638 |
+| MAC | 64:82:14:8b:06:38 |
+| Wi-Fi | `SG-2410080029`, WPA2, RSSI -50 dBm |
+| Battery | 74 %, not charging, status 0 (normal) |
+| SDK package | `ugot 0.2.13` |
+| gRPC port used | **50051** |
+| Advertised mDNS port | 8800 (`_uExplore_channel_server._tcp`) |
+
+## Devices that answer
+
+| Type | IDs | Notes |
+|---|---|---|
+| Servo | 21, 51, 52, 53, 54, 55, 61 | seven, not four |
+| Motor | 31, 61 | two |
+| Clamp | 51 | firmware V1.2.7, serial ZEV098UBT40007191 |
+| Infrared / TOF | 11 | reads 10.8 cm |
+| Power module | 71 | firmware 1.0.17 |
+
+Angles read back at standstill:
+
+| Servo ID | Angle |
+|---|---|
+| 21 | 47 |
+| 51 | -81 |
+| 52 | -165 |
+| 53 | 73 |
+| 54 | 100 |
+| 55 | 27 |
+| 61 | 0 |
+
+IMU: pitch -2.47, roll -2.28, yaw 89.79, accel_z 9.67. Attitude reports
+`is_screen_up = True`.
+
+## The discrepancy worth resolving
+
+The ERXH101 sheet says four servos and two gear motors. Seven servo IDs answer,
+and a **Clamp** device is present, which the Basic Kit parts list does not
+mention. Three explanations fit, and only a hand on the hardware tells them apart:
+
+1. The list includes devices that are not physically there. The controller may
+   report bus slots rather than populated parts.
+2. IDs repeat per port, so one physical servo answers on two numbers. Note 51
+   appears as both servo and Clamp, 61 as both servo and motor.
+3. The unit shipped with more hardware than the Basic Kit sheet lists, clamp
+   included.
+
+Do not trust the type field alone. `read_servo_angle` answering proves a servo
+motor is on that ID; it does not prove the kit matches the sheet.
+
+## Ports, corrected
+
+The first write-up said the control channel was 8800. Both are open and both
+matter:
+
+- **8800** — `_uExplore_channel_server._tcp`, the port mDNS advertises. This is
+  the channel the uCode/uPython tools and the mobile app use.
+- **50051** — the gRPC port the Python SDK actually connects to.
