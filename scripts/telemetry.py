@@ -62,7 +62,7 @@ JOG_ACCEL = 190.0   # speed units per second
 JOG_KICK = 16       # below this the servo barely moves, so never send less
 JOG_MAX = 60
 JOG_FAST = 20       # above this the joint counts as already moving
-GRACE = 0.25        # seconds
+GRACE = 0.12        # seconds, measured from the last real change
 t0 = time.time()
 
 
@@ -187,6 +187,13 @@ def poller():
                 sent = int(round(v))
                 if sent != 0 and abs(sent) < JOG_KICK:
                     sent = JOG_KICK if sent > 0 else -JOG_KICK
+                # never drive further into a mechanical stop
+                ang = rec.get("s%d" % j)
+                if ang is not None:
+                    if ang >= 172 and sent > 0:
+                        sent = 0
+                    elif ang <= -172 and sent < 0:
+                        sent = 0
                 if sent != d["sent"] or (sent == 0 and d["sent"] != 0):
                     try:
                         bot.turn_servo_speed(int(j), sent)
@@ -538,15 +545,21 @@ class H(BaseHTTPRequestHandler):
                 return
             ignore = False
             with lock:
-                cur = jog.setdefault(j, {"target": 0, "ts": 0.0, "v": 0.0, "sent": 0})
+                cur = jog.setdefault(j, {"target": 0, "ts": 0.0, "v": 0.0, "sent": 0, "chg": 0.0})
                 v = cur["v"]
-                sudden = (abs(v) > JOG_FAST and s * v < 0 and abs(s - v) > 30
-                          and (time.time() - cur["ts"]) < GRACE)
-                if sudden:
-                    ignore = True
+                nowt = time.time()
+                if s == cur["target"]:
+                    # heartbeat: keep the deadman fed, do not treat it as a change
+                    cur["ts"] = nowt
                 else:
-                    cur["target"] = s
-                    cur["ts"] = time.time()
+                    sudden = (abs(v) > JOG_FAST and s * v < 0
+                              and (nowt - cur.get("chg", 0.0)) < GRACE)
+                    if sudden:
+                        ignore = True
+                    else:
+                        cur["target"] = s
+                        cur["ts"] = nowt
+                        cur["chg"] = nowt
             self._send(200, json.dumps({"j": j, "s": s, "ignored": ignore}).encode())
         elif u.path == "/spin":
             try:

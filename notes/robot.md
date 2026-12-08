@@ -409,3 +409,27 @@ and was almost certainly settling noise.
 
 The page now has a spin button per motor (31, 41, 51) that runs one motor for a
 second, so motor-to-wheel mapping can be done by eye in three presses.
+
+## Reversal bug, 20:15
+
+The 250 ms grace window was measured from the last command received, and the
+heartbeat sends one every 150 ms. The window therefore never closed, and every
+reversal was classified as noise and thrown away. Pressing w then s only ever
+moved the joint one way until it hit a stop.
+
+Fix: measure grace from the last real change (target differs from previous
+target), and treat repeats of the same target as heartbeat only. Grace is 120 ms.
+Also added a stop guard: never drive a joint past +/-172 degrees in the direction
+it is already pinned.
+
+Verified on joint 63 with 1 s holds at speed 40:
+
+| Step | Angle |
+|---|---|
+| start | +83 |
+| hold +40 for 1 s | -172 (that is +105 through the wrap) |
+| release, settle | -132 |
+| hold -40 for 1 s | +129 (that is -99 back) |
+
+Both directions move, and the joint stops at the mechanical limit instead of
+grinding into it.
