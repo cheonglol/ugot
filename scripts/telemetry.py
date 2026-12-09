@@ -915,6 +915,22 @@ class H(BaseHTTPRequestHandler):
                     print("calib save failed:", e)
             self._send(200, json.dumps({"joint": j, "offset": round(off, 1), "now_reads": 0,
                                         "saved": True}).encode())
+        elif u.path == "/config":
+            with lock:
+                payload = {
+                    "joints": {"base": C.J_BASE, "bicep": C.J_BICEP, "forearm": C.J_FOREARM,
+                               "wrist": C.J_WRIST, "tilt_l": C.J_TILT_L, "tilt_r": C.J_TILT_R},
+                    "lift": list(C.LIFT_JOINTS),
+                    "tilt": [C.J_TILT_L, C.J_TILT_R],
+                    "servo_min": C.SERVO_MIN, "servo_max": C.SERVO_MAX,
+                    "tilt_travel": getattr(C, "TILT_TRAVEL", 52),
+                    "offsets": dict(offsets),
+                }
+            try:
+                payload["poses"] = sorted(f[:-5] for f in os.listdir(os.path.join(HERE, "poses")) if f.endswith(".json"))
+            except Exception:
+                payload["poses"] = []
+            self._send(200, json.dumps(payload).encode())
         elif u.path == "/calib":
             with lock:
                 self._send(200, json.dumps({"offsets": dict(offsets)}).encode())

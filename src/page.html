@@ -51,6 +51,21 @@
     </div>
     <div class="ptitle">nudge 5&deg;</div>
     <div id="nudges"></div>
+    <div class="ptitle">calibration</div>
+    <canvas id="armv" style="width:100%;height:150px;display:block;background:#151515;border-radius:6px"></canvas>
+    <div style="display:flex;gap:10px;align-items:center;margin-top:6px">
+      <canvas id="hud" width="88" height="88" style="background:#151515;border-radius:50%"></canvas>
+      <div class="k" id="hudtxt">swivel --</div>
+    </div>
+    <div class="row">
+      <button id="zeroBase">zero base</button>
+      <button id="zeroTilt">zero tilt (flat)</button>
+    </div>
+    <div class="row">
+      <input id="posename" placeholder="pose name" style="flex:1;min-width:80px;background:#1e1e1e;border:1px solid #333;color:#ddd;border-radius:6px;padding:4px">
+      <button id="capturebtn">capture</button>
+    </div>
+    <div class="row"><span class="k" id="calibtxt">offsets --</span></div>
     <div class="ptitle">keys</div>
     <div class="k">arrows drive &middot; w/s arm lift &middot; a/d bicep &middot; q/e neck<br>
       [ ] tilt &middot; space grip &middot; alt release &middot; shift/ctrl aim vice &middot; n neutral</div>
@@ -177,6 +192,58 @@ const SERIES=[
   {id:'mot', title:'motors',  lo:-140, hi:140, pick:k=>k[0]==='m'},
   {id:'srv', title:'servos',  lo:-180, hi:180, pick:k=>k[0]==='s'}
 ];
+let CFG=null;
+fetch('/config').then(r=>r.json()).then(j=>{ CFG=j; if(j.offsets) document.getElementById('calibtxt').textContent='offsets '+Object.entries(j.offsets).map(([k,v])=>k+':'+v).join(' '); }).catch(()=>{});
+function joint(role){ return CFG ? CFG.joints[role] : null; }
+function drawArm(){
+  const c=document.getElementById('armv'); if(!c||!data) return;
+  const W=c.clientWidth, H=150; c.width=W*devicePixelRatio; c.height=H*devicePixelRatio;
+  const x=c.getContext('2d'); x.scale(devicePixelRatio,devicePixelRatio);
+  x.clearRect(0,0,W,H);
+  const s=last(); if(!s) return;
+  const g=k=>s['s'+k];
+  const bicep=g(joint('bicep')||62), fore=g(joint('forearm')||63), wrist=g(joint('wrist')||64);
+  if(bicep==null||fore==null) return;
+  const rad=d=>d*Math.PI/180;
+  const L1=52, L2=44, L3=22;
+  const ox=W*0.35, oy=H-16;
+  let A1=rad(bicep), p1=[ox+Math.sin(A1)*L1, oy-Math.cos(A1)*L1];
+  let A2=A1+rad(fore-90), p2=[p1[0]+Math.sin(A2)*L2, p1[1]-Math.cos(A2)*L2];
+  let A3=A2+rad(wrist), p3=[p2[0]+Math.sin(A3)*L3, p2[1]-Math.cos(A3)*L3];
+  x.strokeStyle='#2a2a2a'; x.beginPath(); x.moveTo(0,oy); x.lineTo(W,oy); x.stroke();
+  x.strokeStyle='#4ea1ff'; x.lineWidth=2.4; x.beginPath();
+  x.moveTo(ox,oy); x.lineTo(p1[0],p1[1]); x.lineTo(p2[0],p2[1]); x.stroke();
+  x.strokeStyle='#e35d6a'; x.lineWidth=2.4; x.beginPath(); x.moveTo(p2[0],p2[1]); x.lineTo(p3[0],p3[1]); x.stroke();
+  x.fillStyle='#666'; x.font='10px system-ui';
+  x.fillText('bicep '+bicep, 4, 12); x.fillText('forearm '+fore, 4, 24); x.fillText('wrist '+wrist, 4, 36);
+}
+function drawHud(){
+  const c=document.getElementById('hud'); if(!c||!data) return;
+  const x=c.getContext('2d'); x.clearRect(0,0,88,88);
+  const s=last(); if(!s) return;
+  const base=s['s'+(joint('base')||61)];
+  if(base==null) return;
+  const rad=base*Math.PI/180;
+  x.strokeStyle='#262626'; x.beginPath(); x.arc(44,44,36,0,7); x.stroke();
+  x.strokeStyle='#4ea1ff'; x.lineWidth=2.5; x.beginPath();
+  x.moveTo(44,44); x.lineTo(44+Math.sin(rad)*32, 44-Math.cos(rad)*32); x.stroke();
+  x.fillStyle='#666'; x.font='10px system-ui'; x.fillText('fwd', 38, 10);
+  document.getElementById('hudtxt').textContent='swivel '+(base>0?'+':'')+base.toFixed(0)+'\u00b0';
+}
+document.getElementById('zeroBase').onclick=()=>{
+  fetch('/zero?j='+(joint('base')||61)).then(()=>fetch('/config')).then(r=>r.json()).then(j=>CFG=j).catch(()=>{});
+  document.getElementById('heard').textContent='base zeroed';
+};
+document.getElementById('zeroTilt').onclick=()=>{
+  const t=CFG?CFG.tilt:[21,51];
+  fetch('/zero?j='+t[0]).then(()=>fetch('/zero?j='+t[1])).catch(()=>{});
+  document.getElementById('heard').textContent='tilt zeroed at this pose';
+};
+document.getElementById('capturebtn').onclick=()=>{
+  const n=(document.getElementById('posename').value||'pose').replace(/\s+/g,'_');
+  fetch('/capture?name='+n).catch(()=>{});
+  document.getElementById('heard').textContent='captured '+n;
+};
 const NAME={s21:'forewheel L', s51:'forewheel R', s61:'base', s62:'bicep', s63:'forearm', s64:'wrist/vice',
             m21:'motor 21', m31:'motor 31', m41:'motor 41', m51:'motor 51', d11:'distance'};
 const COL=["#4ea1ff","#ff9f40","#43d17a","#e35d6a","#b07cff","#22d3ee"];
@@ -232,7 +299,7 @@ function load(){
   .then(j=>{
     data=j; const lt=last();
     if(!lt){ statEl().textContent='poly '+polls+': server up, no samples - robot on Wi-Fi?'; return; }
-    SERIES.forEach(drawPanel);
+    SERIES.forEach(drawPanel); drawArm(); drawHud();
     statEl().innerHTML='<span style="color:#555">poll '+polls+' n='+j.samples.length+'</span> '+
       `pitch ${lt.pitch} roll ${lt.roll} yaw ${lt.yaw} `+(lt.batt!=null?`batt ${lt.batt}%`:'');
     document.getElementById('camstat').textContent='camera '+(j.cam_t?'live':'none');
