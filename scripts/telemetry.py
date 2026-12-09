@@ -64,6 +64,7 @@ cam_state = {"s": None}
 batt = {"v": None, "chg": False, "t": 0.0}   # polled every 2 s
 lift = {"cmd": None}                        # requested motor angle delta for the shell
 flex = {"targets": None, "tid": 0}           # smooth arm interpolation between poses
+roll_guard = {"last": 0.0}                   # previous roll, for the tilt limit
 announced = set()   # battery thresholds already spoken this charge cycle
 charge_cycle = {"state": None}
 
@@ -285,6 +286,10 @@ def poller():
                 sent = int(round(v))
                 if sent and abs(sent) < JOG_KICK:
                     sent = JOG_KICK if sent > 0 else -JOG_KICK
+                roll_now = rec.get("roll")
+                if int(j) in (21, 51) and roll_now is not None:
+                    if abs(roll_now) >= 30.0 and abs(roll_now) >= abs(roll_guard["last"]):
+                        sent = 0          # tilt already extreme and getting worse
                 ang = rec.get("s%d" % j)
                 if ang is not None:
                     if ang >= 172 and sent > 0:
@@ -465,6 +470,8 @@ def poller():
                             pass
                         time.sleep(0.12)
 
+            if rec.get("roll") is not None:
+                roll_guard["last"] = rec["roll"]
             with lock:
                 buf.append(rec)
             f.write(json.dumps(rec) + "\n")
@@ -715,8 +722,8 @@ function load(){
 const DEF=[
   {flex:'pickup',   key:'w', dir: 1, speed:20},
   {flex:'extended', key:'s', dir:-1, speed:20},
-  {tilt:[21,51], key:'[', dir: 1, speed:22},
-  {tilt:[21,51], key:']', dir:-1, speed:22},
+  {tilt:[21,51], key:'[', dir: 1, speed:8},
+  {tilt:[21,51], key:']', dir:-1, speed:8},
   {ids:[62],    key:'a', dir: 1, speed:18},
   {ids:[62],    key:'d', dir:-1, speed:18},
   {ids:[61],    key:'q', dir: 1, speed:20},
