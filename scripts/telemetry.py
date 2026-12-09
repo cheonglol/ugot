@@ -1037,6 +1037,17 @@ class H(BaseHTTPRequestHandler):
             with open(path, "w") as fh:
                 json.dump(old, fh, indent=2)
             self._send(200, json.dumps({"saved": path, "angles": arm}).encode())
+        elif u.path == "/go":
+            try:
+                j = int(float(q.get("j", ["62"])[0]))
+                a = float(q.get("a", ["0"])[0])
+            except ValueError:
+                self._send(400, b'{"error":"bad go"}')
+                return
+            a = max(C.SERVO_MIN, min(C.SERVO_MAX, a))
+            with lock:
+                nudge[j] = a
+            self._send(200, json.dumps({"j": j, "to": a}).encode())
         elif u.path == "/nudge":
             try:
                 j = int(float(q.get("j", ["63"])[0]))
