@@ -716,17 +716,28 @@ document.querySelector('.pad').addEventListener('pointerdown',()=>document.activ
 document.getElementById('vol').onchange=e=>{
   fetch(`/volume?v=${e.target.value}`).catch(()=>{});
 };
+const statEl=()=>document.getElementById('stat');
 function load(){
-  fetch('/data').then(r=>r.json()).then(j=>{ camHealth(j);
-    if(j.heard && j.heard.text){ document.getElementById('heard').textContent='heard: '+j.heard.text; }
-    data=j; PANELS.forEach(drawPanel);
-    const lt=last();
-    if(lt) document.getElementById('stat').innerHTML=
-      `pitch <b>${lt.pitch}</b> roll <b>${lt.roll}</b> yaw <b>${lt.yaw}</b> `+
-      `cmd <b>${l}/${r}</b> `+
-      (lt.batt!=null?`battery <b>${lt.batt}%${lt.chg?' ⚡':''}</b> `:'')+
-      (lt.d11!==undefined?`distance <b>${lt.d11} cm</b>`:'');
-  }).catch(()=>{});
+  fetch('/data', {cache:'no-store'})
+    .then(r=>{ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
+    .then(j=>{
+      try {
+        camHealth(j);
+        if(j.heard && j.heard.text) document.getElementById('heard').textContent='heard: '+j.heard.text;
+        data=j;
+        const lt=last();
+        if(!lt){ statEl().innerHTML='<span style="color:var(--warning)">server up, no samples yet - is the robot on Wi-Fi?</span>'; return; }
+        PANELS.forEach(drawPanel);
+        statEl().innerHTML =
+          `pitch <b>${lt.pitch}</b> roll <b>${lt.roll}</b> yaw <b>${lt.yaw}</b> `+
+          `cmd <b>${l}/${r}</b> `+
+          (lt.batt!=null?`battery <b>${lt.batt}%${lt.chg?' ⚡':''}</b> `:'')+
+          (lt.d11!==undefined?`distance <b>${lt.d11} cm</b>`:'');
+      } catch(e){ statEl().innerHTML='<span style="color:var(--destructive)">page error: '+e.message+'</span>'; }
+    })
+    .catch(e=>{
+      statEl().innerHTML='<span style="color:var(--destructive)">server unreachable on /data: '+e.message+' - start it with ./serve.sh -d</span>';
+    });
 }
 /* ---- bindings: a key can drive several servos at once ---- */
 const DEF=[
