@@ -32,6 +32,7 @@ from ugot import ugot
 
 ADDR = sys.argv[1] if len(sys.argv) > 1 else "192.168.100.46"
 PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8765
+BUILD_ID = time.strftime("%H%M%S")
 RATE = 10.0
 REFRESH = 15.0
 DEADMAN = 1.2
@@ -142,6 +143,7 @@ def _poller_session():
 
     state = {"t": 0.0}
     tick = 0
+    last_ok = time.time()
     with open(LOGPATH, "w") as f:
         while not stop_event.is_set():
             if time.time() - last_refresh > REFRESH:
@@ -212,6 +214,7 @@ def _poller_session():
             if tick % 2 == 0:
                 try:
                     g = bot.read_gyro_data()
+                    last_ok = time.time()
                     rec["pitch"] = round(float(g[0]), 2)
                     rec["roll"] = round(float(g[1]), 2)
                     rec["yaw"] = round(float(g[2]), 2)
@@ -606,6 +609,11 @@ def _poller_session():
             f.write(json.dumps(rec) + "\n")
             f.flush()
             state = rec
+            # A dead channel returns empty replies instead of raising, so nothing
+            # would ever reconnect. If the robot has said nothing for five
+            # seconds, bail out: the supervisor builds a fresh client.
+            if time.time() - last_ok > 5.0:
+                raise RuntimeError("no data from the robot for 5 s - reconnecting")
             time.sleep(0.03)
 
 
@@ -623,7 +631,12 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>UGOT drive</ti
 <style>
  body{font:13px/1.5 system-ui,sans-serif;background:#111;color:#ddd;margin:0;padding:12px}
  h1{font-size:14px;font-weight:600;margin:0 0 8px}
- .top{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start}
+ .top{display:grid;grid-template-columns:minmax(300px,1fr) minmax(300px,1fr);gap:14px;align-items:start}
+ .cam{grid-column:1}
+ .pad{grid-column:1}
+ #stat{grid-column:1}
+ #panels{grid-column:2;grid-row:1 / span 3;max-height:78vh;overflow-y:auto}
+ @media (max-width:900px){ .top{grid-template-columns:1fr} #panels{grid-column:1;grid-row:auto;max-height:none} }
  .cam{flex:0 0 auto}
  .cam img{width:650px;max-width:100%;height:auto;border-radius:6px;background:#000;display:block}
  .pad{flex:0 0 200px}
@@ -686,9 +699,9 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>UGOT drive</ti
     </div>
     <div class="row"><span><kbd>arrows</kbd> or WASD. Release to stop.</span></div>
   </div>
-</div>
 <div class="row" id="stat">waiting...</div>
 <div id="panels"></div>
+</div>
 <script>
 const PANELS=[
  {id:'att', title:'attitude', lo:-30, hi:30, pick:k=>['pitch','roll','yaw'].includes(k)},
@@ -1029,7 +1042,7 @@ class H(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         q = parse_qs(u.query)
         if u.path == "/":
-            self._send(200, PAGE.encode(), "text/html")
+            self._send(200, PAGE.replace("__BUILD__", BUILD_ID).encode(), "text/html")
         elif u.path == "/stream":
             self.send_response(200)
             self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
