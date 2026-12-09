@@ -631,12 +631,17 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>UGOT drive</ti
 <style>
  body{font:13px/1.5 system-ui,sans-serif;background:#111;color:#ddd;margin:0;padding:12px}
  h1{font-size:14px;font-weight:600;margin:0 0 8px}
- .top{display:grid;grid-template-columns:minmax(300px,1fr) minmax(300px,1fr);gap:14px;align-items:start}
- .cam{grid-column:1}
- .pad{grid-column:1}
- #stat{grid-column:1}
- #panels{grid-column:2;grid-row:1 / span 3;max-height:78vh;overflow-y:auto}
- @media (max-width:900px){ .top{grid-template-columns:1fr} #panels{grid-column:1;grid-row:auto;max-height:none} }
+ .top{display:grid;grid-template-columns:minmax(320px,440px) 210px minmax(300px,1fr);
+      gap:12px;align-items:start}
+ .cam{grid-column:1;grid-row:1}
+ .pad{grid-column:2;grid-row:1}
+ #stat{grid-column:1 / span 2;grid-row:2}
+ #panels{grid-column:3;grid-row:1 / span 2;max-height:80vh;overflow-y:auto}
+ @media (max-width:1100px){
+   .top{grid-template-columns:1fr}
+   .cam,.pad,#stat,#panels{grid-column:1;grid-row:auto}
+   #panels{max-height:none}
+ }
  .cam{flex:0 0 auto}
  .cam img{width:650px;max-width:100%;height:auto;border-radius:6px;background:#000;display:block}
  .pad{flex:0 0 200px}
@@ -656,7 +661,7 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>UGOT drive</ti
  .sw{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:middle}
  kbd{background:#222;border:1px solid #3a3a3a;border-radius:4px;padding:1px 5px;font-size:11px}
 </style></head><body>
-<h1>UGOT_0638 <span style="color:#777">drive</span></h1>
+<h1>UGOT_0638 <span style="color:#777">drive</span> <span id="build" style="color:#555;font-size:11px">build __BUILD__</span></h1>
 <div class="top">
   <div class="cam"><img id="cam" src="/stream" alt="camera">
     <div class="row" id="camstat" style="font-size:12px;color:#888">camera: connecting...</div>

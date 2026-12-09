@@ -42,7 +42,12 @@ case "${1:-start}" in
     ;;
   restart)
     "$0" stop
-    sleep 1
+    # wait for the port to actually free before starting again
+    for i in $(seq 1 25); do
+      [ -z "$(pid_on_port)" ] && break
+      sleep 0.2
+    done
+    [ -n "$(pid_on_port)" ] && { echo "port still busy"; exit 1; }
     "$0" -d
     ;;
   stop)
