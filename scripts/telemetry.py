@@ -740,8 +740,8 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>UGOT drive</ti
     <div class="ptitle">nudge 5&deg;</div>
     <div id="nudges"></div>
     <div class="ptitle">keys</div>
-    <div class="k">arrows drive &middot; w/s flex &middot; a/d bicep &middot; q/e neck<br>
-      [ ] tilt &middot; space/ctrl vice &middot; n neutral</div>
+    <div class="k">arrows drive &middot; w/s arm lift &middot; a/d bicep &middot; q/e neck<br>
+      [ ] tilt &middot; space grip &middot; alt release &middot; shift/ctrl aim vice &middot; n neutral</div>
   </div>
   <!-- right: graphs -->
   <div class="col" id="graphs"></div>
@@ -780,8 +780,10 @@ document.addEventListener('keydown',e=>{
   if(m){ e.preventDefault(); if(!held[m]){ held[m]=true; sendDrive(); } return; }
   const k=e.key.toLowerCase();
   if(k==='n'){ send('neutral'); }
-  else if(k===' '){ e.preventDefault(); send('clamp?state=close'); }
-  else if(k==='control'){ send('clamp?state=open'); }
+  else if(k===' '){ e.preventDefault(); send('clamp?state=close'); }      // space: grip
+  else if(k==='alt'){ e.preventDefault(); send('clamp?state=open'); }     // alt: release
+  else if(k==='shift'){ startJog(64, 10); }                               // shift: aim the vice
+  else if(k==='control'){ startJog(64, -10); }                            // ctrl: aim the other way
   else if(k==='['){ tilt(1); } else if(k===']'){ tilt(-1); }
   else if(k==='w'){ armStep(0.08); }
   else if(k==='s'){ armStep(-0.08); }
@@ -801,7 +803,8 @@ document.addEventListener('keyup',e=>{
   const m=KEYMAP[e.key];
   if(m){ held[m]=false; sendDrive(); return; }
   const k=e.key.toLowerCase();
-  if(JOGKEY[k]) stopJog(JOGKEY[k][0]);
+  if(k==='shift'||k==='control'){ stopJog(64); }
+  else if(JOGKEY[k]) stopJog(JOGKEY[k][0]);
   }
 });
 function jog(j,s){ fetch(`/jog?j=${j}&s=${s}`).catch(()=>{});
