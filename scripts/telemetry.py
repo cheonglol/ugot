@@ -71,6 +71,7 @@ lift = {"cmd": None}                        # requested motor angle delta for th
 flex = {"targets": None, "tid": 0, "t0": 0.0, "last": {}}   # smooth arm interpolation between poses
 hold_req = {"on": False}                     # lock the joints so they stop sagging
 nudge = {}                                   # joint id -> target angle for fine trim
+watch = {}                                   # joint/motor id -> (commanded_at, angle_at_command)
 roll_guard = {"last": 0.0, "max": None}      # previous roll, and the captured ceiling
 try:
     with open(os.path.join(HERE, "poses", "tilt.json")) as _tf:
@@ -328,6 +329,9 @@ def _poller_session():
                         sent = 0
                     elif ang <= -172 and sent < 0:
                         sent = 0
+                if sent and d["sent"] != sent:
+                    if j not in watch and rec.get("s%d" % j) is not None:
+                        watch[j] = (time.time(), rec["s%d" % j])
                 fresh = time.time() - d.get("sent_at", 0) > 0.3
                 try:
                     if sent != d["sent"] or fresh:
@@ -341,6 +345,30 @@ def _poller_session():
                 with lock:
                     if j in jog:
                         jog[j].update(v=v, sent=sent, since=d.get("since", 0.0), target=d["target"])
+
+            # stall guard: if a joint is commanded but does not move, it is
+            # pushing against a stop. Stop it at once - that is what heats the
+            # servo and eventually freezes the whole chain.
+            for j in list(watch.keys()):
+                started, ang0 = watch[j]
+                cur = rec.get("s%d" % j)
+                if cur is None:
+                    continue
+                if abs(cur - ang0) >= 0.6:
+                    watch[j] = (time.time(), cur)   # moving: reset the clock
+                elif time.time() - started > 0.8:
+                    try:
+                        bot.turn_servo_speed(int(j), 0)
+                        bot.stop_servo(int(j), lock=False)
+                    except Exception:
+                        pass
+                    with lock:
+                        if j in jog:
+                            jog[j]["target"] = 0
+                            jog[j]["v"] = 0.0
+                    watch.pop(j, None)
+                    rec.setdefault("stalled", []).append(j)
+                    print("stall guard: joint", j, "stopped at", cur)
 
             # fine trim: move one joint by a degree or two and stop there
             with lock:
@@ -666,6 +694,7 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>UGOT drive</ti
       <input id="say" placeholder="type what it should say" style="flex:1;min-width:100px;background:#1e1e1e;border:1px solid #333;color:#ddd;border-radius:6px;padding:5px">
       <button id="saybtn">say</button>
     </div>
+    <div class="row"><span class="k">vol</span><input id="vol" type="range" min="0" max="100" value="60" style="flex:1"></div>
     <div class="row">
       <button id="battbtn">battery</button>
       <button id="listenbtn">listen</button>
@@ -748,6 +777,10 @@ document.getElementById('saybtn').onclick=()=>{
 document.getElementById('say').addEventListener('keydown',e=>{
   if(e.key==='Enter'){ e.preventDefault(); document.getElementById('saybtn').click(); }
 });
+document.getElementById('vol').onchange=e=>{
+  fetch('/volume?v='+e.target.value).catch(()=>{});
+  document.getElementById('heard').textContent='volume '+e.target.value;
+};
 document.getElementById('battbtn').onclick=()=>fetch('/battery').then(r=>r.json()).then(j=>{
   document.getElementById('heard').textContent='battery '+j.level+'%'+(j.charging?' charging':'');
 }).catch(()=>{});
