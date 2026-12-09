@@ -3,3 +3,5 @@ __pycache__/
 *.pyc
 snapshots/
 runs/
+src/web/node_modules/
+src/web/dist/

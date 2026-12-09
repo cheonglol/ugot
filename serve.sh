@@ -20,12 +20,25 @@ pid_on_port() {
   ss -ltnp 2>/dev/null | sed -n "s/.*:${PORT} .*pid=\([0-9]*\).*/\1/p" | head -1
 }
 
+build_web() {
+  if [ ! -d "$HERE/src/web/dist" ]; then
+    if command -v bun >/dev/null 2>&1; then
+      echo "building the web app (first run)"
+      ( cd "$HERE/src/web" && bun install && bun run build ) || { echo "web build failed"; exit 1; }
+    else
+      echo "no bun, serving the legacy page from src/page.html"
+    fi
+  fi
+}
+
 need_python() {
   if [ ! -x "$PY" ]; then
     echo "no venv at $HERE/.venv - run: uv venv .venv && uv pip install --python .venv/bin/python ugot" >&2
     exit 1
   fi
 }
+
+build_web
 
 case "${1:-start}" in
   -d|--detach|detach)

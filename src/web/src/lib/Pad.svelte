@@ -1,0 +1,48 @@
+<script>
+  import { post } from '../store.js'
+  export let speed = 75
+  let held = {}
+
+  function send() {
+    const b = speed
+    let L = 0, R = 0
+    if (held.up) { L += b; R -= b }
+    if (held.down) { L -= b; R += b }
+    if (held.left) { L -= b; R -= b }
+    if (held.right) { L += b; R += b }
+    fetch(`/drive_fast?l=${L}&r=${R}`).catch(() => {})
+  }
+  function set(k, v) { held[k] = v; send() }
+
+  const MAP = { ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right' }
+  function down(e) { const m = MAP[e.key]; if (m) { e.preventDefault(); set(m, true) } }
+  function up(e) { const m = MAP[e.key]; if (m) { e.preventDefault(); set(m, false) } }
+</script>
+
+<svelte:window on:keydown={down} on:keyup={up} on:blur={() => { held = {}; send() }} />
+
+<div class="keys">
+  <span></span><button class:on={held.up} on:pointerdown={() => set('up', true)} on:pointerup={() => set('up', false)}>&#9650;</button><span></span>
+  <button class:on={held.left} on:pointerdown={() => set('left', true)} on:pointerup={() => set('left', false)}>&#9664;</button>
+  <button class:on={held.down} on:pointerdown={() => set('down', true)} on:pointerup={() => set('down', false)}>&#9660;</button>
+  <button class:on={held.right} on:pointerdown={() => set('right', true)} on:pointerup={() => set('right', false)}>&#9654;</button>
+</div>
+<div class="row"><span class="k">speed</span>
+  <input type="range" min="10" max="100" bind:value={speed} on:input={send} style="flex:1">
+  <span class="k">{speed}</span>
+</div>
+<div class="row">
+  <button on:click={() => post('/neutral')}>neutral</button>
+  <button on:click={() => post('/flex?to=pickup')}>pickup</button>
+</div>
+<div class="row">
+  <button on:click={() => post('/flex?to=extended')}>extended</button>
+  <button on:click={() => post('/hold')}>hold</button>
+  <button on:click={() => post('/quiet')}>quiet</button>
+</div>
+
+<div class="row" style="margin-top:8px">
+  {#each ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'] as k}
+    <span class="chip" class:on={Object.values(held).some(Boolean)}>{k.replace('Arrow','')}</span>
+  {/each}
+</div>

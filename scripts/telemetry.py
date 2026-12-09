@@ -887,6 +887,21 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         q = parse_qs(u.query)
+        if u.path.startswith("/assets/"):
+            name = os.path.basename(u.path)
+            try:
+                with open(os.path.join(HERE, "src", "web", "dist", "assets", name), "rb") as fh:
+                    data = fh.read()
+                ctype = "application/javascript" if name.endswith(".js") else "text/css"
+                self.send_response(200)
+                self.send_header("Content-Type", ctype + "; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            except Exception:
+                self._send(404, b'{"error":"no asset"}')
+            return
         if u.path in ("/app.js", "/app.css"):
             name = u.path.lstrip("/")
             try:
@@ -903,7 +918,12 @@ class H(BaseHTTPRequestHandler):
                 self._send(404, b'{"error":"no asset"}')
             return
         if u.path == "/":
-            body = page_html().encode()
+            dist = os.path.join(HERE, "src", "web", "dist", "index.html")
+            if os.path.exists(dist):
+                with open(dist, encoding="utf-8") as fh:
+                    body = fh.read().replace("__BUILD__", BUILD_ID).encode()
+            else:
+                body = page_html().encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Cache-Control", "no-store, must-revalidate")
