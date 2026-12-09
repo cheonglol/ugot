@@ -13,6 +13,9 @@
  .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px}
  .keys{display:grid;grid-template-columns:repeat(3,54px);gap:5px}
  .keys button{height:46px;font-size:16px}
+ .keys button.on{border-color:#4ea1ff;background:#1b2c3f;color:#fff;box-shadow:0 0 0 1px #4ea1ff inset}
+ .chip.key{display:inline-block;border:1px solid #2a3a4a;color:#5a7a96;border-radius:10px;padding:1px 7px;font-size:11px;margin-right:4px}
+ .chip.key.on{border-color:#4ea1ff;color:#cfe6ff;background:#152434}
  canvas{width:100%;display:block;background:#181818;border-radius:6px}
  #hud{width:88px!important;height:88px!important;flex:0 0 88px;background:#151515;border-radius:50%}
  #armv{height:150px!important}
@@ -55,6 +58,7 @@
     </div>
     <div class="ptitle">nudge 5&deg;</div>
     <div id="nudges"></div>
+    <div class="row" id="keybar" style="margin-top:8px"></div>
     <div class="ptitle">keys</div>
     <div class="k">arrows drive &middot; w/s arm lift &middot; a/d bicep &middot; q/e neck<br>
       [ ] tilt &middot; space grip &middot; alt release &middot; shift/ctrl aim vice &middot; n neutral</div>
@@ -103,6 +107,20 @@
 <script>
 const PORT=location.port||8765;
 let held={}, l=0, r=0, polls=0, data=null;
+const ALLKEYS=[['ArrowUp','&#9650;'],['ArrowDown','&#9660;'],['ArrowLeft','&#9664;'],['ArrowRight','&#9654;'],
+  ['w','w'],['s','s'],['a','a'],['d','d'],['q','q'],['e','e'],['[','['],[']',']'],
+  [' ','space'],['Alt','alt'],['Shift','shift'],['Control','ctrl'],['n','n']];
+const pressedKeys=new Set();
+function renderKeys(){
+  const bar=document.getElementById('keybar');
+  if(!bar) return;
+  bar.innerHTML=ALLKEYS.map(([code,label])=>
+    `<span class="chip key${pressedKeys.has(code)?' on':''}">${label}</span>`).join('');
+  document.querySelectorAll('.keys button').forEach(b=>{
+    const k=b.dataset.k;
+    b.classList.toggle('on', !!held[k]);
+  });
+}
 const jogHeld={};                 /* joint id -> interval while a key is held */
 const JOGKEY={a:[61,20], d:[61,-20], q:[62,22], e:[62,-22]};   // a/d spin the base
 function startJog(j,s){
@@ -130,6 +148,7 @@ const KEYMAP={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right'}
 document.addEventListener('keydown',e=>{
   const tag=(e.target.tagName||'').toUpperCase();
   if(tag==='INPUT'||tag==='SELECT'||tag==='TEXTAREA') return;
+  pressedKeys.add(e.key); renderKeys();
   const m=KEYMAP[e.key];
   if(m){ e.preventDefault(); if(!held[m]){ held[m]=true; sendDrive(); } return; }
   const k=e.key.toLowerCase();
@@ -160,6 +179,7 @@ document.addEventListener('keyup',e=>{
   const kk=e.key.toLowerCase();
   if(kk==='w'||kk==='s'){ /* the grab runs to completion on its own */ }
   else {
+  pressedKeys.delete(e.key); renderKeys();
   const m=KEYMAP[e.key];
   if(m){ held[m]=false; sendDrive(); return; }
   const k=e.key.toLowerCase();
@@ -496,5 +516,6 @@ function load(){
 function statEl(){ return document.getElementById('stat'); }
 // holding a key must keep the server fed: it stops anything idle after 1.2 s
 setInterval(()=>{ if(held.up||held.down||held.left||held.right) sendDrive(); },200);
+renderKeys();
 setInterval(load,300); load();
 </script></body></html>
