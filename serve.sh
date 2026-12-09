@@ -42,17 +42,24 @@ case "${1:-start}" in
     ;;
   restart)
     "$0" stop
-    # wait for the port to actually free before starting again
-    for i in $(seq 1 25); do
+    for i in $(seq 1 15); do
       [ -z "$(pid_on_port)" ] && break
       sleep 0.2
     done
-    [ -n "$(pid_on_port)" ] && { echo "port still busy"; exit 1; }
+    if [ -n "$(pid_on_port)" ]; then
+      p="$(pid_on_port)"; echo "port busy, forcing $p"; kill -9 "$p" 2>/dev/null
+      for i in $(seq 1 15); do [ -z "$(pid_on_port)" ] && break; sleep 0.2; done
+    fi
     "$0" -d
     ;;
   stop)
     pid="$(pid_on_port)"
-    if [ -n "$pid" ]; then kill "$pid" && echo "stopped $pid"; else echo "nothing on $PORT"; fi
+    if [ -n "$pid" ]; then
+      kill "$pid" 2>/dev/null
+      for i in $(seq 1 10); do [ -z "$(pid_on_port)" ] && break; sleep 0.2; done
+      [ -n "$(pid_on_port)" ] && kill -9 "$(pid_on_port)" 2>/dev/null
+      echo "stopped $pid"
+    else echo "nothing on $PORT"; fi
     ;;
   status)
     if [ -n "$(pid_on_port)" ]; then echo "listening on $PORT"; else echo "not running"; fi
