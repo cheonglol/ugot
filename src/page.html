@@ -42,7 +42,7 @@
       <span></span><button data-k="up">&#9650;</button><span></span>
       <button data-k="left">&#9664;</button><button data-k="down">&#9660;</button><button data-k="right">&#9654;</button>
     </div>
-    <div class="row"><span class="k">speed</span><input id="spd" type="range" min="10" max="90" value="45" style="flex:1"></div>
+    <div class="row"><span class="k">speed</span><input id="spd" type="range" min="10" max="100" value="75" style="flex:1"></div>
     <div class="row">
       <button id="neutral">neutral</button><button id="pickup">pickup</button>
     </div>
@@ -62,7 +62,7 @@
 const PORT=location.port||8765;
 let held={}, l=0, r=0, polls=0, data=null;
 const jogHeld={};                 /* joint id -> interval while a key is held */
-const JOGKEY={a:[62,22], d:[62,-22], q:[61,20], e:[61,-20]};
+const JOGKEY={a:[61,20], d:[61,-20], q:[62,22], e:[62,-22]};   // a/d spin the base
 function startJog(j,s){
   stopJog(j, true);
   jogHeld[j]=setInterval(()=>fetch(`/jog?j=${j}&s=${s}`).catch(()=>{}),150);
@@ -97,8 +97,8 @@ document.addEventListener('keydown',e=>{
   else if(k==='shift'){ startJog(64, 10); }                               // shift: aim the vice
   else if(k==='control'){ startJog(64, -10); }                            // ctrl: aim the other way
   else if(k==='['){ tilt(1); } else if(k===']'){ tilt(-1); }
-  else if(k==='w'){ armHold('extend'); }
-  else if(k==='s'){ armHold('fold'); }
+  else if(k==='w'){ send('grab?to=extended&secs=2.0'); }
+  else if(k==='s'){ send('grab?to=pickup&secs=2.0'); }
   else if(JOGKEY[k]){ const [j,s]=JOGKEY[k]; startJog(j,s); }
 });
 let armTimer=null;
@@ -116,7 +116,7 @@ function armStop(){
 }
 document.addEventListener('keyup',e=>{
   const kk=e.key.toLowerCase();
-  if(kk==='w'||kk==='s'){ armStop(); }
+  if(kk==='w'||kk==='s'){ /* the grab runs to completion on its own */ }
   else {
   const m=KEYMAP[e.key];
   if(m){ held[m]=false; sendDrive(); return; }

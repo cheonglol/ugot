@@ -53,7 +53,7 @@ buf = deque(maxlen=4800)
 marks = []
 devices = {}
 jpeg = {"bytes": None, "t": 0.0}
-DRIVE_ACCEL = 90.0    # units per second: held keys climb from a crawl to full speed
+DRIVE_ACCEL = 100000.0  # no ramp: the wheel speed is whatever you asked for, now
 drive = {"l": 0, "r": 0, "t": 0.0, "applied": (0, 0), "v": (0.0, 0.0)}
 jog = {}            # joint id -> dict(target, ts, v, sent)
 goal = {}           # joint id -> [target angle, timestamp] for /neutral
@@ -72,7 +72,9 @@ flex = {"targets": None, "tid": 0, "t0": 0.0, "last": {}}   # smooth arm interpo
 hold_req = {"on": False}                     # lock the joints so they stop sagging
 nudge = {}                                   # joint id -> target angle for fine trim
 watch = {}                                   # joint/motor id -> (commanded_at, angle_at_command)
-liftp = {"p": 0.0, "ts": 0.0}                # 0 = pickup, 1 = extended; W/S walk this
+grab = {"targets": None, "t0": 0.0, "T": 2.0, "joints": (62, 63, 64)}   # synchronised move
+offsets = {"62": 0.0, "63": 0.0, "64": 0.0, "61": 0.0}   # pose calibration per joint
+liftp = {"p": 0.0, "ts": 0.0}                # progress used by /arm
 pose_cache = {"mtime": 0.0, "data": None}
 
 
@@ -107,7 +109,8 @@ LOW_LINE = "Battery low, thirty percent. Charge me soon."
 # Arm motion shaping. A servo that is idle ramps up instead of snapping to full
 # speed; a joint already moving fast ignores a sudden reversal that arrives
 # inside GRACE, because that is usually a late packet rather than a real command.
-JOG_ACCEL = 900.0   # trapezoid: 0->30 in ~33 ms, smooth edges, no perceptible delay
+JOG_ACCEL = 900.0   # default; overridden at runtime by /tune
+TUNE = {"jog_accel": 900.0, "flex_gain": 3.0, "flex_cap": 60.0}   # live smoothing knobs
 JOG_KICK = 10       # below this the servo barely moves, so never send less
 JOG_MAX = 60
 JOG_FAST = 20       # above this the joint counts as already moving
@@ -245,7 +248,8 @@ def _poller_session():
                     ang = bot.read_servo_angle(sids)
                     for s in sids:
                         if str(s) in ang:
-                            rec["s%d" % s] = ang[str(s)]
+                            off = offsets.get(str(s), 0.0)
+                            rec["s%d" % s] = (ang[str(s)] - off) if off else ang[str(s)]
                     if not any("s%d" % s in rec for s in sids):
                         rec["serr"] = "empty response %r" % (ang,)
                 except Exception as e:
@@ -438,6 +442,42 @@ def _poller_session():
                 except Exception:
                     pass
 
+            # time-synchronised move: every joint travels its own distance in the
+            # same wall-clock time, so they arrive together like a grabber.
+            with lock:
+                g = dict(grab)
+            if g["targets"]:
+                left = g["T"] - (time.time() - g["t0"])
+                done = True
+                for j in g["joints"]:
+                    tgt = g["targets"].get(int(j))
+                    cur = rec.get("s%d" % j)
+                    if tgt is None or cur is None:
+                        continue
+                    err = tgt - cur
+                    if abs(err) <= 2.0:
+                        try:
+                            bot.turn_servo_speed(int(j), 0)
+                        except Exception:
+                            pass
+                        continue
+                    done = False
+                    if left <= 0.15:
+                        sp = 40 if err > 0 else -40
+                    else:
+                        sp = err / left * 0.9          # arrive exactly when time is up
+                    sp = int(max(-50, min(50, sp)))
+                    if abs(sp) < 12:
+                        sp = 12 if sp > 0 else -12
+                    try:
+                        bot.turn_servo_speed(int(j), sp)
+                    except Exception:
+                        pass
+                if done:
+                    with lock:
+                        grab["targets"] = None
+                    print("grab: arrived")
+
             # coordinated lift: W and S move a single progress value, and every
             # joint follows its interpolated target. That is how a tractor arm
             # works - the bicep cannot rise alone, the forearm must give.
@@ -491,7 +531,7 @@ def _poller_session():
                             pass
                         continue
                     done = False
-                    sp = int(max(-60, min(60, err * 3.0)))
+                    sp = int(max(-TUNE['flex_cap'], min(TUNE['flex_cap'], err * TUNE['flex_gain'])))
                     if abs(sp) < 14:
                         sp = 14 if sp > 0 else -14
                     try:
@@ -828,6 +868,39 @@ class H(BaseHTTPRequestHandler):
                 liftp["ts"] = time.time()
                 pos = liftp["p"]
             self._send(200, json.dumps({"progress": round(pos, 3)}).encode())
+        elif u.path == "/zero":
+            j = (q.get("j") or ["61"])[0]
+            with lock:
+                s = dict(buf[-1]) if buf else {}
+            raw = s.get("s%s" % j)
+            if raw is None:
+                self._send(503, b'{"error":"no angle yet"}')
+                return
+            with lock:
+                offsets[j] = offsets.get(j, 0.0) + float(raw)
+                off = offsets[j]
+            self._send(200, json.dumps({"joint": j, "offset": round(off, 1), "now_reads": 0}).encode())
+        elif u.path == "/calib":
+            with lock:
+                self._send(200, json.dumps({"offsets": dict(offsets)}).encode())
+        elif u.path == "/grab":
+            name = (q.get("to") or ["pickup"])[0]
+            try:
+                T = max(0.4, min(10.0, float(q.get("secs", ["2.0"])[0])))
+            except ValueError:
+                T = 2.0
+            poses = load_flex_poses() or {}
+            if name not in poses:
+                self._send(400, b'{"error":"no such pose"}')
+                return
+            tgt = {int(k): float(v) for k, v in poses[name].items()}
+            with lock:
+                flex["targets"] = None
+                jog.clear()
+                grab["targets"] = tgt
+                grab["t0"] = time.time()
+                grab["T"] = T
+            self._send(200, json.dumps({"to": name, "secs": T, "targets": tgt}).encode())
         elif u.path == "/armjog":
             stop = (q.get("stop") or ["0"])[0] == "1"
             try:
@@ -849,6 +922,18 @@ class H(BaseHTTPRequestHandler):
                         d["v"] = 0.0
             self._send(200, json.dumps({"dir": "stop" if stop else ("extend" if sign > 0 else "fold"),
                                         "speeds": {str(k): int(v) for k, v in speeds.items()}}).encode())
+        elif u.path == "/tune":
+            changed = {}
+            with lock:
+                for k in ("jog_accel", "flex_gain", "flex_cap"):
+                    if k in q:
+                        try:
+                            TUNE[k] = float(q[k][0])
+                            changed[k] = TUNE[k]
+                        except ValueError:
+                            pass
+                state = dict(TUNE)
+            self._send(200, json.dumps({"changed": changed, "tune": state}).encode())
         elif u.path == "/capture":
             name = (q.get("name") or ["pose"])[0].replace("/", "_")[:24]
             s = {}
@@ -1021,7 +1106,7 @@ class H(BaseHTTPRequestHandler):
                           for r in list(buf)[-300:]]
                 payload = {"samples": recent,
                            "devices": {k: sorted(v) for k, v in devices.items()},
-                           "cam_t": round(jpeg["t"], 2)}
+                           "cam_t": round(jpeg["t"], 2), "tune": dict(TUNE)}
             self._send(200, json.dumps(payload).encode())
         elif u.path == "/mark":
             name = (q.get("name") or ["mark"])[0]
