@@ -1,21 +1,14 @@
 {
-  "generated": "2026-12-08T10:18:14Z",
+  "generated": "2026-12-09T08:16:58Z",
   "device": "UGOT_0638",
   "kind": "neutral",
-  "note": "Arm shortened to four servos (61-64); 65 no longer exists. Angles are reached with speed pulses plus feedback, because turn_servo_angle is ignored by this firmware.",
+  "note": "Neutral is the arm stretched straight up: extended pose from poses/flex.json, which was measured after the owner pulled the arm vertical. n drives the arm here.",
   "arm": {
-    "61": -60.0,
-    "62": -47.0,
-    "63": 113.0,
-    "64": 78.0
+    "61": -91,
+    "62": -154,
+    "63": 104,
+    "64": 1
   },
-  "levers": {
-    "21": 23.0,
-    "51": -3.0
-  },
-  "attitude_pitch_roll_yaw": [
-    -1.13,
-    -1.68,
-    105.52
-  ]
+  "levers": {},
+  "source": "poses/flex.json extended"
 }
