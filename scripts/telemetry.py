@@ -259,7 +259,7 @@ def _poller_session():
                     rec["yaw"] = round(float(g[2]), 2)
                 except Exception:
                     pass
-            sids = sorted(devices["servo"]) if (reading and slot == 1) else []
+            sids = sorted(devices["servo"]) if (tick % 2 == 0) else []   # half rate: control stays fast
             if sids:
                 try:
                     ang = bot.read_servo_angle(sids)
@@ -502,9 +502,22 @@ def _poller_session():
                             with lock:
                                 tiltroll["to"] = None
                             print("tilt: gave up, no roll change in 6 s")
+                        # deadzone: from flat, the first degrees of arm travel tilt
+                        # nothing. Jump to the recorded deadzone end instead of
+                        # regulating through slack.
                         sp = int(max(-38, min(38, err * 4)))
                         if abs(sp) < 12:
                             sp = 12 if sp > 0 else -12
+                        dz_l = deadzone.get("21")
+                        dz_r = deadzone.get("51")
+                        a_l = rec.get("s21")
+                        a_r = rec.get("s51")
+                        if dz_l is not None and a_l is not None and err > 0:
+                            if a_l > dz_l - 2:
+                                sp = 40            # still in slack: drive it out
+                        if dz_r is not None and a_r is not None and err > 0:
+                            if a_r < dz_r + 2:
+                                sp = 40
                         try:
                             bot.turn_servo_speed(int(C.J_TILT_L), -sp)
                             bot.turn_servo_speed(int(C.J_TILT_R), sp)
