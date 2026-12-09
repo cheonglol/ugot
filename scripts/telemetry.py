@@ -673,7 +673,18 @@ function keyName(k){ return k===' '?'space':(k==='Control'?'ctrl':k); }
 document.querySelector('.pad').insertAdjacentHTML('beforeend','<div id="bind"></div>');
 function buildBind(){
   const host=document.getElementById('bind');
-  host.innerHTML='<div class="ptitle" style="margin-top:12px">bindings <span style="color:#555">(click a key to rebind)</span></div>';
+  const map=[['\u2191 \u2193 \u2190 \u2192','drive (forward / back / turn)']];
+  bind.forEach(b=>{
+    const what = b.home ? 'neutral pose'
+               : b.tilt ? 'camera tilt  (s21+s51)'
+               : b.clamp ? ('vice '+b.clamp)
+               : b.motors ? ('motors '+b.motors.join('+'))
+               : ('servo '+b.ids.join('+'));
+    map.push([keyName(b.key||'-'), what]);
+  });
+  host.innerHTML='<div class="ptitle" style="margin-top:12px">keymap</div>'
+    + map.map(([k,v])=>`<div class="row" style="margin-top:2px"><span style="min-width:70px;color:#ddd">${k}</span><span style="color:#777">${v}</span></div>`).join('')
+    + '<div class="ptitle" style="margin-top:12px">bindings <span style="color:#555">(click a key to rebind)</span></div>';
   bind.forEach((b,i)=>{
     const label = b.home ? 'home'
                  : b.tilt ? 'tilt ↑↓'
