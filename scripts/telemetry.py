@@ -64,6 +64,7 @@ ttsq = {"items": [], "busy": False, "started": 0.0, "dur": 0.0, "next_id": 1}
 listen = {"req": 0, "done": 0, "text": None, "t": 0.0, "on": False}   # ASR only, muted by default
 _volume = {"v": None}
 cam_state = {"s": None}
+stop_event = threading.Event()
 batt = {"v": None, "chg": False, "t": 0.0}   # polled every 2 s
 lift = {"cmd": None}                        # requested motor angle delta for the shell
 flex = {"targets": None, "tid": 0}           # smooth arm interpolation between poses
@@ -119,7 +120,7 @@ def discover(bot):
     return found
 
 
-def poller():
+def _poller_session():
     # the robot may be rebooting: wait for it instead of dying
     while True:
         try:
@@ -141,7 +142,7 @@ def poller():
     state = {"t": 0.0}
     tick = 0
     with open(LOGPATH, "w") as f:
-        while True:
+        while not stop_event.is_set():
             if time.time() - last_refresh > REFRESH:
                 devices = discover(bot)
                 last_refresh = time.time()
@@ -563,6 +564,16 @@ def poller():
             time.sleep(0.03)
 
 
+def poller():
+    """Runs the session; if it dies, start it again rather than leaving a dead server."""
+    while not stop_event.is_set():
+        try:
+            _poller_session()
+        except Exception as e:
+            print("poller crashed, restarting:", str(e).splitlines()[0])
+            time.sleep(2.0)
+
+
 PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>UGOT drive</title>
 <style>
  body{font:13px/1.5 system-ui,sans-serif;background:#111;color:#ddd;margin:0;padding:12px}
@@ -801,7 +812,6 @@ function load(){
     .then(j=>{
       try {
         camHealth(j);
-        if(j.heard && j.heard.text) document.getElementById('heard').textContent='heard: '+j.heard.text;
         data=j;
         const lt=last();
         if(!lt){ statEl().innerHTML='<span style="color:var(--warning)">server up, no samples yet - is the robot on Wi-Fi?</span>'; return; }
@@ -950,7 +960,12 @@ setInterval(()=>{
   });
 },150);
 buildBind();
-setInterval(load,400); load();
+function loadAudio(){
+  fetch('/audio',{cache:'no-store'}).then(r=>r.json()).then(j=>{
+    if(j.heard && j.heard.text) document.getElementById('heard').textContent='heard: '+j.heard.text;
+  }).catch(()=>{});
+}
+setInterval(load,500); setInterval(loadAudio,1500); load(); loadAudio();
 </script></body></html>"""
 
 
@@ -1029,7 +1044,10 @@ class H(BaseHTTPRequestHandler):
             with lock:
                 for j in list(jog.keys()):
                     jog[j]["target"] = 0
+                jog.clear()
                 goal.clear()
+                flex["targets"] = None      # a live flex goal kept driving the arm
+                hold_req["on"] = False
                 drive["l"] = drive["r"] = 0
                 drive["t"] = time.time()
             self._send(200, b'{"ok":true}')
@@ -1047,6 +1065,11 @@ class H(BaseHTTPRequestHandler):
             with lock:
                 ttsq["items"] = [i for i in ttsq["items"] if i["state"] == "speaking"]
             self._send(200, b'{"ok":true}')
+        elif u.path == "/audio":
+            with lock:
+                payload = {"heard": {"text": listen["text"], "t": listen["t"]},
+                           "queue": list(ttsq["items"])}
+            self._send(200, json.dumps(payload).encode())
         elif u.path == "/battery":
             v = batt["v"]
             if v is None:
@@ -1168,11 +1191,13 @@ class H(BaseHTTPRequestHandler):
             self._send(200, b'{"ok":true}')
         elif u.path == "/data":
             with lock:
-                payload = {"samples": list(buf), "marks": list(marks),
+                # only the recent window, and only the fields the page draws
+                keep = ("t", "pitch", "roll", "yaw", "batt", "chg", "d11", "cmd")
+                recent = [{k: v for k, v in r.items() if k in keep or k[0] in "sm"}
+                          for r in list(buf)[-300:]]
+                payload = {"samples": recent,
                            "devices": {k: sorted(v) for k, v in devices.items()},
-                           "cam_t": round(jpeg["t"], 2),
-                           "heard": {"text": listen["text"], "t": listen["t"]},
-                           "queue": list(ttsq["items"])}
+                           "cam_t": round(jpeg["t"], 2)}
             self._send(200, json.dumps(payload).encode())
         elif u.path == "/mark":
             name = (q.get("name") or ["mark"])[0]
@@ -1183,8 +1208,37 @@ class H(BaseHTTPRequestHandler):
             self._send(404, b'{"error":"no route"}')
 
 
+def _release_everything():
+    try:
+        bot = ugot.UGOT(); bot.initialize(ADDR); time.sleep(0.2)
+        for m in (21, 31, 41, 51):
+            try: bot.turn_motor_speed(m, 0); bot.stop_motor(m, lock=False)
+            except Exception: pass
+        for j in (21, 51, 61, 62, 63, 64):
+            try: bot.turn_servo_speed(j, 0); bot.stop_servo(j, lock=False)
+            except Exception: pass
+        print("hardware released")
+    except Exception as e:
+        print("release skipped:", str(e).splitlines()[0])
+
+
 if __name__ == "__main__":
+    import signal
     threading.Thread(target=poller, daemon=True).start()
     print("log:", LOGPATH)
     print("serving on http://localhost:%d/" % PORT)
-    ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
+    srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
+    srv.daemon_threads = True
+
+    def _bye(signum, frame):
+        print("signal %d: shutting down" % signum)
+        stop_event.set()
+        threading.Thread(target=srv.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGTERM, _bye)
+    signal.signal(signal.SIGINT, _bye)
+    try:
+        srv.serve_forever()
+    finally:
+        _release_everything()
+        print("stopped")

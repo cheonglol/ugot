@@ -40,6 +40,11 @@ case "${1:-start}" in
       echo "failed to start; last lines:"; tail -5 "$LOG"; exit 1
     fi
     ;;
+  restart)
+    "$0" stop
+    sleep 1
+    "$0" -d
+    ;;
   stop)
     pid="$(pid_on_port)"
     if [ -n "$pid" ]; then kill "$pid" && echo "stopped $pid"; else echo "nothing on $PORT"; fi
@@ -65,6 +70,6 @@ print("devices", d.get("devices"))
     exec "$PY" "$HERE/scripts/telemetry.py" "$ADDR" "$PORT"
     ;;
   *)
-    echo "usage: ./serve [start|-d|stop|status|log]" >&2; exit 2
+    echo "usage: ./serve [start|-d|restart|stop|status|log]" >&2; exit 2
     ;;
 esac

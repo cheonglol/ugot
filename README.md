@@ -343,3 +343,16 @@ Robot address defaults to `192.168.100.46`, port to `8765`. Override with
 `uv` line if it is missing.
 
 Then `./u status`, `./u tilt +5`, `./u say "hello"` for one-shot control.
+
+## Lifecycle
+
+- `./serve.sh restart` — stop, then start detached.
+- **SIGTERM or SIGINT releases the hardware**: motors to zero, every joint
+  limp, then the process exits. No more leaving servos locked or motors spinning
+  because a shell was killed.
+- **The poller supervises itself.** If the session throws, it prints one line and
+  restarts after two seconds instead of leaving a server that answers HTTP and
+  knows nothing.
+- **Payload is 6 KB per poll, not 262 KB.** `/data` sends the last 300 samples
+  with only the fields the page draws; `queue` and `heard` live on `/audio`,
+  which the page asks for every 1.5 s.
