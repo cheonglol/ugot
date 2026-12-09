@@ -298,3 +298,32 @@ on port 22) and a capture from its ALSA device.
 
 Typing in the box does not trigger the WASD bindings; key events from inputs are
 ignored by the binding handler.
+
+## The `u` CLI
+
+One-shot commands against the running server, instead of long shell sessions:
+
+```bash
+./u status              # battery, attitude, angles, bus
+./u tilt +5             # front-wheel arms, mirrored; + = camera up
+./u jog 63 20           # one servo, pulse 600 ms
+./u drive 40 -40        # forward for 600 ms
+./u say "hello"
+./u batt                # speak the battery level
+./u shot out.jpg
+./u clamp close|open
+./u stop                # motors off, every joint released
+```
+
+Each is one HTTP call, one line of output, then exit. Set `UGOT_PORT` to use
+another port.
+
+Measured with it: `./u tilt +6` drove roll from +19.8 to +4.3, and `./u tilt -6`
+brought it back to +19.8. That is the camera's tilt axis, and it is now one
+command rather than a script.
+
+## Logs
+
+The SDK prints "No camera data received" on every empty read, which buried the
+useful lines. The poller now swallows that print and reports camera state once per
+change: `camera: frames`, `camera: no frames from the robot`, or the error text.

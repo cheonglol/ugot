@@ -59,6 +59,7 @@ clamp = {"cmd": None, "status": None}      # "close" or "open", applied by the p
 tts = {"text": None, "voice": 0}            # typed speech, spoken by the poller
 listen = {"req": 0, "done": 0, "text": None, "t": 0.0, "on": False}   # ASR only, muted by default
 _volume = {"v": None}
+_cam_state = None
 batt = {"v": None, "chg": False, "t": 0.0}   # polled every 2 s
 lift = {"cmd": None}                        # requested motor angle delta for the shell
 announced = set()   # battery thresholds already spoken this charge cycle
@@ -131,15 +132,27 @@ def poller():
                 devices = discover(bot)
                 last_refresh = time.time()
 
-            # camera
+            # camera. The SDK prints "No camera data received" on every empty
+            # read, which floods the log; swallow it and report once on change.
+            global _cam_state
             try:
-                frame = bot.read_camera_data()
+                import contextlib, io as _io
+                with contextlib.redirect_stdout(_io.StringIO()):
+                    frame = bot.read_camera_data()
                 if frame:
+                    if _cam_state != "ok":
+                        _cam_state = "ok"
+                        print("camera: frames")
                     with lock:
                         jpeg["bytes"] = frame
                         jpeg["t"] = time.time()
-            except Exception:
-                pass
+                elif _cam_state != "empty":
+                    _cam_state = "empty"
+                    print("camera: no frames from the robot")
+            except Exception as e:
+                if _cam_state != "err":
+                    _cam_state = "err"
+                    print("camera error:", str(e)[:60])
 
             # battery, every 2 s; the reading barely changes and the call is not free
             if time.time() - batt["t"] > 2.0:
@@ -187,8 +200,10 @@ def poller():
                     for s in sids:
                         if str(s) in ang:
                             rec["s%d" % s] = ang[str(s)]
-                except Exception:
-                    pass
+                    if not any("s%d" % s in rec for s in sids):
+                        rec["serr"] = "empty response %r" % (ang,)
+                except Exception as e:
+                    rec["serr"] = str(e)[:120]
             for mid in (21, 31):
                 try:
                     ma = bot.read_motor_angle(mid)
@@ -641,19 +656,19 @@ function load(){
 const DEF=[
   {ids:[62,63], key:'w', dir: 1, speed:20},
   {ids:[62,63], key:'s', dir:-1, speed:20},
-  {lift:true, key:'[', dir: 1, speed:5},
-  {lift:true, key:']', dir:-1, speed:5},
+  {tilt:[21,51], key:'[', dir: 1, speed:22},
+  {tilt:[21,51], key:']', dir:-1, speed:22},
   {ids:[61],    key:'a', dir: 1, speed:18},
   {ids:[61],    key:'d', dir:-1, speed:18},
   {clamp:'close', key:' ', dir: 1, speed:20},
   {clamp:'open',  key:'Control', dir:-1, speed:20},
   {ids:[],      key:'n', dir: 1, speed:30, home:true}
 ];
-let bind=JSON.parse(localStorage.getItem('ugot.bind8')||'null')||DEF.slice();
+let bind=JSON.parse(localStorage.getItem('ugot.bind9')||'null')||DEF.slice();
 // add any new default whose key is not already bound, so saved layouts gain it
 DEF.forEach(d=>{ if(!bind.some(b=>b.key===d.key)) bind.push(d); });
 let listening=null, jogHeld={};
-function saveBind(){ localStorage.setItem('ugot.bind8',JSON.stringify(bind)); }
+function saveBind(){ localStorage.setItem('ugot.bind9',JSON.stringify(bind)); }
 function keyName(k){ return k===' '?'space':(k==='Control'?'ctrl':k); }
 document.querySelector('.pad').insertAdjacentHTML('beforeend','<div id="bind"></div>');
 function buildBind(){
@@ -661,7 +676,7 @@ function buildBind(){
   host.innerHTML='<div class="ptitle" style="margin-top:12px">bindings <span style="color:#555">(click a key to rebind)</span></div>';
   bind.forEach((b,i)=>{
     const label = b.home ? 'home'
-                 : b.lift ? 'shell ↑↓'
+                 : b.tilt ? 'tilt ↑↓'
                  : b.clamp ? ('clamp '+b.clamp)
                  : b.motors ? ('m'+b.motors.join('+'))
                  : ('s'+b.ids.join('+'));
@@ -692,6 +707,16 @@ function setJog(id,on,speed){
   fetch(`/jog?j=${id}&s=${jogHeld[id]}`).catch(()=>{});
 }
 const motorHeld={};   /* motor id -> speed, while a key is held */
+/* roll tilt: the two front-wheel arms are mirrored, so they take opposite signs */
+const TILT=[21,51];
+let tiltTimer=null;
+function tiltRun(speed){
+  if(tiltTimer){ clearInterval(tiltTimer); tiltTimer=null; }
+  const send=()=>{ TILT.forEach((j,i)=>fetch(`/jog?j=${j}&s=${i?-speed:speed}`).catch(()=>{})); };
+  if(!speed){ TILT.forEach(j=>fetch(`/jog?j=${j}&s=0`).catch(()=>{})); return; }
+  send();
+  tiltTimer=setInterval(send,150);
+}
 function setMotorLogin(m,speed){
   motorHeld[m]=speed;
   fetch(`/spin?m=${m}&s=${speed}&ms=${speed?600:1}`).catch(()=>{});
@@ -707,7 +732,7 @@ document.addEventListener('keydown',e=>{
       e.preventDefault();
       if(b.home){ fetch('/neutral').catch(()=>{}); return; }
       if(b.clamp){ fetch(`/clamp?state=${b.clamp}`).catch(()=>{}); return; }
-      if(b.lift){ fetch(`/lift?d=${b.dir*(b.speed||5)}`).catch(()=>{}); return; }
+      if(b.tilt){ tiltRun(b.dir*b.speed); return; }
       if(b.motors){ b.motors.forEach(m=>setMotorLogin(m,b.dir*b.speed)); return; }
       b.ids.forEach(id=>setJog(id,true,b.dir*b.speed));
     }
@@ -719,7 +744,7 @@ document.addEventListener('keyup',e=>{
   bind.forEach(b=>{
     if(b.key && b.key===e.key && !b.home && !b.clamp){
       e.preventDefault();
-      if(b.lift){ return; }
+      if(b.tilt){ tiltRun(0); return; }
       if(b.motors){ b.motors.forEach(m=>setMotorLogin(m,0)); }
       else { b.ids.forEach(id=>setJog(id,false,0)); }
     }

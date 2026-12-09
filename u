@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""One-shot CLI for the running UGOT webapp server.
+
+Talks HTTP to http://127.0.0.1:8765, prints one line, exits. Use it instead of
+long shell sessions or ad-hoc scripts.
+
+    ./u status
+    ./u tilt +5          front-wheel arms, mirrored (positive = camera up)
+    ./u jog 63 20        one servo, pulse for 600 ms
+    ./u drive 40 -40     straight ahead for 600 ms
+    ./u say "hello"      speak text
+    ./u batt             announce the battery level
+    ./u shot out.jpg     save a camera frame
+    ./u clamp close      close or open the vice
+    ./u stop             stop motors and release every joint
+
+Set UGOT_PORT to change the port.
+"""
+
+import argparse
+import json
+import os
+import sys
+import time
+import urllib.parse
+import urllib.request
+
+PORT = os.environ.get("UGOT_PORT", "8765")
+BASE = "http://127.0.0.1:%s" % PORT
+
+
+def get(path):
+    with urllib.request.urlopen(BASE + path, timeout=10) as r:
+        return json.loads(r.read().decode())
+
+
+def last():
+    d = get("/data")
+    return d["samples"][-1] if d.get("samples") else {}
+
+
+def hold(fn, ms):
+    """Keep a command alive for ms: the server stops anything idle after 0.6 s."""
+    end = time.time() + ms / 1000.0
+    while time.time() < end:
+        fn()
+        time.sleep(0.15)
+
+
+def cmd_status(a):
+    s = last()
+    d = get("/data").get("devices", {})
+    print("battery %s%%%s   pitch %+.2f  roll %+.2f  yaw %+.1f" % (
+        s.get("batt"), " (charging)" if s.get("chg") else "",
+        s.get("pitch") or 0, s.get("roll") or 0, s.get("yaw") or 0))
+    servo = " ".join("%s:%s" % (k[1:], v) for k, v in sorted(s.items())
+                     if k.startswith("s") and k[1:].isdigit())
+    motor = " ".join("%s:%s" % (k[1:], v) for k, v in sorted(s.items())
+                     if k.startswith("m") and k[1:].isdigit())
+    print("servos", servo or "-")
+    print("motors", motor or "-")
+    print("bus   ", d)
+
+
+def cmd_tilt(a):
+    """21 and 51 are mirrored: same physical lift, opposite signs."""
+    d = int(a.degrees)
+    hold(lambda: (get("/jog?j=21&s=%d" % d), get("/jog?j=51&s=%d" % -d)), a.ms)
+    get("/jog?j=21&s=0"); get("/jog?j=51&s=0")
+    time.sleep(0.3)
+    s = last()
+    print("tilt %+d -> roll %+.2f  (21:%s 51:%s)" % (
+        d, s.get("roll") or 0, s.get("s21"), s.get("s51")))
+
+
+def cmd_jog(a):
+    hold(lambda: get("/jog?j=%d&s=%d" % (a.joint, a.speed)), a.ms)
+    get("/jog?j=%d&s=0" % a.joint)
+    time.sleep(0.3)
+    s = last()
+    print("jog %d at %+d -> %s" % (a.joint, a.speed, s.get("s%d" % a.joint)))
+
+
+def cmd_drive(a):
+    hold(lambda: get("/drive?l=%d&r=%d" % (a.left, a.right)), a.ms)
+    get("/stop")
+    s = last()
+    print("drive %+d/%+d -> yaw %+.2f  dist %s" % (a.left, a.right, s.get("yaw") or 0, s.get("d11")))
+
+
+def cmd_say(a):
+    print(get("/say?text=" + urllib.parse.quote(a.text) + "&voice=%d" % a.voice))
+
+
+def cmd_batt(a):
+    print(get("/battery"))
+
+
+def cmd_shot(a):
+    with urllib.request.urlopen(BASE + "/snap.jpg", timeout=10) as r:
+        data = r.read()
+    open(a.path, "wb").write(data)
+    print("saved %s (%d bytes)" % (a.path, len(data)))
+
+
+def cmd_clamp(a):
+    print(get("/clamp?state=" + a.state))
+    time.sleep(0.5)
+    print("status", get("/clamp?state=status"))
+
+
+def cmd_stop(a):
+    get("/stop")
+    for j in (21, 51, 61, 62, 63, 64):
+        try:
+            get("/jog?j=%d&s=0" % j)
+        except Exception:
+            pass
+    print("stopped")
+
+
+p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+sub = p.add_subparsers(dest="cmd", required=True)
+
+sub.add_parser("status").set_defaults(fn=cmd_status)
+
+t = sub.add_parser("tilt"); t.add_argument("degrees"); t.add_argument("--ms", type=int, default=600); t.set_defaults(fn=cmd_tilt)
+
+j = sub.add_parser("jog"); j.add_argument("joint", type=int); j.add_argument("speed", type=int)
+j.add_argument("--ms", type=int, default=600); j.set_defaults(fn=cmd_jog)
+
+d = sub.add_parser("drive"); d.add_argument("left", type=int); d.add_argument("right", type=int)
+d.add_argument("--ms", type=int, default=600); d.set_defaults(fn=cmd_drive)
+
+s = sub.add_parser("say"); s.add_argument("text"); s.add_argument("--voice", type=int, default=0); s.set_defaults(fn=cmd_say)
+
+sub.add_parser("batt").set_defaults(fn=cmd_batt)
+
+sh = sub.add_parser("shot"); sh.add_argument("path", nargs="?", default="shot.jpg"); sh.set_defaults(fn=cmd_shot)
+
+c = sub.add_parser("clamp"); c.add_argument("state", choices=("close", "open", "status")); c.set_defaults(fn=cmd_clamp)
+
+sub.add_parser("stop").set_defaults(fn=cmd_stop)
+
+a = p.parse_args()
+try:
+    a.fn(a)
+except urllib.error.URLError:
+    sys.exit("server not running on %s - start scripts/telemetry.py first" % BASE)
+except KeyError as e:
+    sys.exit("unexpected reply: %s" % e)
