@@ -271,7 +271,8 @@ def poller():
                 try:
                     bot.turn_servo_speed(int(j), sent)
                     if sent == 0 and d["sent"] != 0:
-                        bot.stop_servo(int(j), lock=True)
+                        # limp, not locked: a locked servo hums against gravity
+                        bot.stop_servo(int(j), lock=False)
                 except Exception:
                     pass
                 with lock:
@@ -389,7 +390,7 @@ def poller():
                             goal["settle"] = 0
                         try:
                             bot.turn_servo_speed(int(j), 0)
-                            bot.stop_servo(int(j), lock=True)
+                            bot.stop_servo(int(j), lock=False)
                         except Exception:
                             pass
                     else:
@@ -402,7 +403,7 @@ def poller():
                             bot.turn_servo_speed(int(j), speed)
                             time.sleep(0.09)
                             bot.turn_servo_speed(int(j), 0)
-                            bot.stop_servo(int(j), lock=True)
+                            bot.stop_servo(int(j), lock=False)
                         except Exception:
                             pass
                         time.sleep(0.12)
@@ -826,6 +827,14 @@ class H(BaseHTTPRequestHandler):
             with lock:
                 lift["cmd"] = d
             self._send(200, json.dumps({"d": d}).encode())
+        elif u.path == "/quiet":
+            with lock:
+                for j in list(jog.keys()):
+                    jog[j]["target"] = 0
+                goal.clear()
+                drive["l"] = drive["r"] = 0
+                drive["t"] = time.time()
+            self._send(200, b'{"ok":true}')
         elif u.path == "/battery":
             v = batt["v"]
             if v is None:

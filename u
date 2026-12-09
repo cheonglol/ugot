@@ -109,6 +109,16 @@ def cmd_clamp(a):
     print("status", get("/clamp?state=status"))
 
 
+def cmd_quiet(a):
+    print(get("/quiet"))
+    for j in (21, 51, 61, 62, 63, 64):
+        try:
+            get("/jog?j=%d&s=0" % j)
+        except Exception:
+            pass
+    print("all joints released, motors off")
+
+
 def cmd_stop(a):
     get("/stop")
     for j in (21, 51, 61, 62, 63, 64):
@@ -141,6 +151,7 @@ sh = sub.add_parser("shot"); sh.add_argument("path", nargs="?", default="shot.jp
 c = sub.add_parser("clamp"); c.add_argument("state", choices=("close", "open", "status")); c.set_defaults(fn=cmd_clamp)
 
 sub.add_parser("stop").set_defaults(fn=cmd_stop)
+sub.add_parser("quiet").set_defaults(fn=cmd_quiet)
 
 a = p.parse_args()
 try:
