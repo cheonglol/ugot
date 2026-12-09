@@ -434,6 +434,7 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>UGOT drive</ti
     </div>
     <div class="row">
       <button class="chip" id="listenbtn">listen</button>
+      <button class="chip" id="battbtn">battery</button>
       <label style="color:#888;font-size:12px;align-self:center"><input type="checkbox" id="miclive"> mic live</label>
       <label style="color:#888;font-size:12px;align-self:center">vol <input id="vol" type="range" min="0" max="100" value="60" style="width:66px;vertical-align:middle"></label>
       <span id="heard" style="font-size:12px;color:#9aa0a6;align-self:center">mic muted</span>
@@ -607,6 +608,11 @@ document.getElementById('saytext').addEventListener('keydown',e=>{
 document.getElementById('listenbtn').onclick=()=>{
   fetch('/listen').catch(()=>{});
   document.getElementById('heard').textContent='listening...';
+};
+document.getElementById('battbtn').onclick=()=>{
+  fetch('/battery').then(r=>r.json()).then(j=>{
+    document.getElementById('heard').textContent='battery: '+j.level+'%'+(j.charging?' charging':'');
+  }).catch(()=>{});
 };
 document.getElementById('miclive').onchange=e=>{
   fetch('/listen?mode='+(e.target.checked?'on':'off')).catch(()=>{});
@@ -782,6 +788,18 @@ class H(BaseHTTPRequestHandler):
             with lock:
                 lift["cmd"] = d
             self._send(200, json.dumps({"d": d}).encode())
+        elif u.path == "/battery":
+            v = batt["v"]
+            if v is None:
+                self._send(503, b'{"error":"no reading"}')
+                return
+            line = "Battery at %d percent." % v
+            if batt["chg"]:
+                line += " Charging."
+            with lock:
+                tts["text"] = line
+                tts["voice"] = 0
+            self._send(200, json.dumps({"level": v, "charging": batt["chg"], "said": line}).encode())
         elif u.path == "/listen":
             mode = (q.get("mode") or ["once"])[0]
             with lock:
