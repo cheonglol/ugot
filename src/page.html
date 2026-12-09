@@ -243,14 +243,14 @@ function drawArm(){
   const x3=x2+Math.sin(A3)*L3*mir, y3=y2-Math.cos(A3)*L3;
   const pts=[[0,0],[x1,y1],[x2,y2],[x3,y3]];
 
-  // fit the chain to the box, whatever the pose
+  // base sits at the bottom of the box; the arm rises from it
   const xs=pts.map(p=>p[0]), ys=pts.map(p=>p[1]);
-  const minx=Math.min(...xs), maxx=Math.max(...xs), miny=Math.min(...ys), maxy=Math.max(...ys);
-  const spanx=Math.max(1,maxx-minx), spany=Math.max(1,maxy-miny);
-  const k=Math.min((W-40)/spanx, (H-40)/spany, 1);
-  const ox=20 - minx*k + ((W-40)-spanx*k)/2;
-  const oy=20 - miny*k + ((H-40)-spany*k)/2;
+  const maxReach=Math.max(...ys.map(Math.abs), ...xs.map(Math.abs), 1);
+  const k=Math.min(1, (H-30)/maxReach, (W/2-20)/Math.max(1,Math.max(...xs.map(Math.abs))));
+  const ox=W/2, oy=H-14;
   const P=pts.map(([px,py])=>[ox+px*k, oy+py*k]);
+  // chassis line
+  x.strokeStyle='#2a2a2a'; x.beginPath(); x.moveTo(0,oy); x.lineTo(W,oy); x.stroke();
   window.armGeom={P:P, A1:A1, A2:A2, A3:A3, flip:flip, OB:OB, OF:OF, OW:OW};
 
   const SEG=[['#4ea1ff','bicep',bicep],['#ff9f40','forearm',fore],['#e35d6a','wrist',wrist]];
