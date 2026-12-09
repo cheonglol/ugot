@@ -35,7 +35,7 @@ PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8765
 BUILD_ID = time.strftime("%H%M%S")
 RATE = 10.0
 REFRESH = 15.0
-DEADMAN = 1.2
+DEADMAN = 0.6
 JOG_DEADMAN = 0.30   # arm stops quickly; drive keeps the longer one
 DRIVE_MOTORS = {"l": [21, 31], "r": [41, 51]}
 # Both motors are wired mirrored on this build: forward commands drove the robot
@@ -729,6 +729,17 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>UGOT drive</ti
 <script>
 const PORT=location.port||8765;
 let held={}, l=0, r=0, polls=0, data=null;
+const jogHeld={};                 /* joint id -> interval while a key is held */
+const JOGKEY={w:[62,10], s:[62,-10], a:[62,10], d:[62,-10], q:[61,10], e:[61,-10]};
+function startJog(j,s){
+  stopJog(j, true);
+  jogHeld[j]=setInterval(()=>fetch(`/jog?j=${j}&s=${s}`).catch(()=>{}),150);
+  fetch(`/jog?j=${j}&s=${s}`).catch(()=>{});
+}
+function stopJog(j,silent){
+  if(jogHeld[j]){ clearInterval(jogHeld[j]); delete jogHeld[j]; }
+  if(!silent) fetch(`/jog?j=${j}&s=0`).catch(()=>{});
+}
 
 function send(cmd){ fetch('/'+cmd).catch(()=>{}); }
 function sendDrive(){
@@ -748,18 +759,17 @@ document.addEventListener('keydown',e=>{
   const m=KEYMAP[e.key];
   if(m){ e.preventDefault(); if(!held[m]){ held[m]=true; sendDrive(); } return; }
   const k=e.key.toLowerCase();
-  if(k==='w'){ send('flex?to=pickup'); }
-  else if(k==='s'){ send('flex?to=extended'); }
-  else if(k==='n'){ send('neutral'); }
+  if(k==='n'){ send('neutral'); }
   else if(k===' '){ e.preventDefault(); send('clamp?state=close'); }
   else if(k==='control'){ send('clamp?state=open'); }
   else if(k==='['){ tilt(1); } else if(k===']'){ tilt(-1); }
-  else if(k==='a'){ jog(62,10); } else if(k==='d'){ jog(62,-10); }
-  else if(k==='q'){ jog(61,10); } else if(k==='e'){ jog(61,-10); }
+  else if(JOGKEY[k]){ const [j,s]=JOGKEY[k]; startJog(j,s); }
 });
 document.addEventListener('keyup',e=>{
   const m=KEYMAP[e.key];
-  if(m){ held[m]=false; sendDrive(); }
+  if(m){ held[m]=false; sendDrive(); return; }
+  const k=e.key.toLowerCase();
+  if(JOGKEY[k]) stopJog(JOGKEY[k][0]);
 });
 function jog(j,s){ fetch(`/jog?j=${j}&s=${s}`).catch(()=>{});
   setTimeout(()=>fetch(`/jog?j=${j}&s=0`).catch(()=>{}),250); }
