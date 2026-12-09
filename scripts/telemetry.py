@@ -59,6 +59,8 @@ goal = {}           # joint id -> [target angle, timestamp] for /neutral
 spin = {"m": None, "s": 0, "until": 0.0}   # one-motor test pulse
 clamp = {"cmd": None, "status": None}      # "close" or "open", applied by the poller
 tts = {"text": None, "voice": 0}            # typed speech, spoken by the poller
+            # typed speech, spoken by the poller
+ttsq = {"items": [], "busy": False, "started": 0.0, "dur": 0.0, "next_id": 1}
 listen = {"req": 0, "done": 0, "text": None, "t": 0.0, "on": False}   # ASR only, muted by default
 _volume = {"v": None}
 cam_state = {"s": None}
@@ -391,6 +393,63 @@ def poller():
                     rec["lift_to"] = round(target, 1)
                 except Exception as e:
                     rec["lift_err"] = str(e)[:50]
+
+            # queued voice messages: speak one line at a time, mark each done so the
+            # page can show progress. Duration is estimated from length.
+            with lock:
+                q = ttsq
+                if not q["busy"] and q["items"]:
+                    nxt = next((i for i in q["items"] if i["state"] == "pending"), None)
+                    if nxt:
+                        nxt["state"] = "speaking"
+                        q["busy"] = True
+                        q["started"] = time.time()
+                        q["dur"] = max(1.0, 0.062 * len(nxt["text"]) + 0.8)
+                        line = nxt["text"]
+                else:
+                    line = None
+                if q["busy"] and line is None and time.time() - q["started"] > q["dur"]:
+                    for i in q["items"]:
+                        if i["state"] == "speaking":
+                            i["state"] = "done"
+                    q["busy"] = False
+            if line:
+                try:
+                    bot.play_audio_tts(line, voice_type=0, wait=False)
+                except Exception as e:
+                    with lock:
+                        for i in ttsq["items"]:
+                            if i["state"] == "speaking":
+                                i["state"] = "error: " + str(e)[:40]
+                        ttsq["busy"] = False
+
+            # page can show progress. Duration is estimated from length.
+            with lock:
+                q = ttsq
+                if not q["busy"] and q["items"]:
+                    nxt = next((i for i in q["items"] if i["state"] == "pending"), None)
+                    if nxt:
+                        nxt["state"] = "speaking"
+                        q["busy"] = True
+                        q["started"] = time.time()
+                        q["dur"] = max(1.0, 0.062 * len(nxt["text"]) + 0.8)
+                        line = nxt["text"]
+                else:
+                    line = None
+                if q["busy"] and line is None and time.time() - q["started"] > q["dur"]:
+                    for i in q["items"]:
+                        if i["state"] == "speaking":
+                            i["state"] = "done"
+                    q["busy"] = False
+            if line:
+                try:
+                    bot.play_audio_tts(line, voice_type=0, wait=False)
+                except Exception as e:
+                    with lock:
+                        for i in ttsq["items"]:
+                            if i["state"] == "speaking":
+                                i["state"] = "error: " + str(e)[:40]
+                        ttsq["busy"] = False
 
             # typed speech
             with lock:
@@ -974,6 +1033,20 @@ class H(BaseHTTPRequestHandler):
                 drive["l"] = drive["r"] = 0
                 drive["t"] = time.time()
             self._send(200, b'{"ok":true}')
+        elif u.path == "/sayq":
+            text = (q.get("text") or [""])[0].strip()
+            if not text:
+                self._send(400, b'{"error":"empty"}')
+                return
+            with lock:
+                item = {"id": ttsq["next_id"], "text": text[:400], "state": "pending"}
+                ttsq["next_id"] += 1
+                ttsq["items"].append(item)
+            self._send(200, json.dumps(item).encode())
+        elif u.path == "/sayq/clear":
+            with lock:
+                ttsq["items"] = [i for i in ttsq["items"] if i["state"] == "speaking"]
+            self._send(200, b'{"ok":true}')
         elif u.path == "/battery":
             v = batt["v"]
             if v is None:
@@ -1098,7 +1171,8 @@ class H(BaseHTTPRequestHandler):
                 payload = {"samples": list(buf), "marks": list(marks),
                            "devices": {k: sorted(v) for k, v in devices.items()},
                            "cam_t": round(jpeg["t"], 2),
-                           "heard": {"text": listen["text"], "t": listen["t"]}}
+                           "heard": {"text": listen["text"], "t": listen["t"]},
+                           "queue": list(ttsq["items"])}
             self._send(200, json.dumps(payload).encode())
         elif u.path == "/mark":
             name = (q.get("name") or ["mark"])[0]
