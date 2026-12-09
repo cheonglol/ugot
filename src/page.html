@@ -75,6 +75,8 @@
       <label class="k"><input type="checkbox" id="armwrist"> wrist -</label>
       <span class="k">base</span>
       <input id="offbase" type="number" value="16" style="width:52px;background:#1e1e1e;border:1px solid #333;color:#ddd;border-radius:4px">px
+      <span class="k">zoom</span>
+      <input id="zooms" type="range" min="0.3" max="3" step="0.1" value="1" style="width:70px">
       <span class="k">off</span>
       <input id="offb" type="number" value="-15" style="width:52px;background:#1e1e1e;border:1px solid #333;color:#ddd;border-radius:4px">b
       <input id="offf" type="number" value="-138" style="width:52px;background:#1e1e1e;border:1px solid #333;color:#ddd;border-radius:4px">f
@@ -276,7 +278,8 @@ function drawArm(){
   // base sits at the bottom of the box; the arm rises from it
   const xs=pts.map(p=>p[0]), ys=pts.map(p=>p[1]);
   const maxReach=Math.max(...ys.map(Math.abs), ...xs.map(Math.abs), 1);
-  const k=Math.min(1, (H-30)/maxReach, (W/2-20)/Math.max(1,Math.max(...xs.map(Math.abs))));
+  const z=parseFloat((document.getElementById('zooms')||{}).value||1);
+  const k=z*Math.min(1, (H-30)/maxReach, (W/2-20)/Math.max(1,Math.max(...xs.map(Math.abs))));
   const ox=W/2, oy=H-14;
   const P=pts.map(([px,py])=>[ox+px*k, oy+py*k]);
   // chassis line
@@ -422,7 +425,7 @@ document.getElementById('setDead').onclick=()=>{
       Object.entries(j.deadzone||{}).map(([k,v])=>k+':'+v).join(' ');
   }).catch(()=>{});
 };
-['offb','offf','offw','offbase'].forEach(id=>{
+['offb','offf','offw','offbase','zooms'].forEach(id=>{
   const e=document.getElementById(id); if(e) e.oninput=()=>{ if(data){ drawArm(); } };
 });
 ['armflip','armmirror','armrot','armelbow','armwrist'].forEach(id=>{ const e=document.getElementById(id); if(e) e.onchange=()=>{ if(data) drawArm(); }; });
