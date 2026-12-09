@@ -177,6 +177,8 @@ const SERIES=[
   {id:'mot', title:'motors',  lo:-140, hi:140, pick:k=>k[0]==='m'},
   {id:'srv', title:'servos',  lo:-180, hi:180, pick:k=>k[0]==='s'}
 ];
+const NAME={s21:'forewheel L', s51:'forewheel R', s61:'base', s62:'bicep', s63:'forearm', s64:'wrist/vice',
+            m21:'motor 21', m31:'motor 31', m41:'motor 41', m51:'motor 51', d11:'distance'};
 const COL=["#4ea1ff","#ff9f40","#43d17a","#e35d6a","#b07cff","#22d3ee"];
 function last(){
   if(!data || !data.samples.length) return null;
@@ -221,7 +223,7 @@ function drawPanel(p){
   });
   const lt=last();
   document.getElementById('lg-'+p.id).innerHTML=ks.map((k,i)=>
-    `<span class="sw" style="background:${COL[i%COL.length]}"></span>${k} <b style="color:#ddd">${lt[k]}</b>`).join(' &nbsp; ');
+    `<span class="sw" style="background:${COL[i%COL.length]}"></span>${NAME[k]||k} <b style="color:#ddd">${lt[k]}</b>`).join(' &nbsp; ');
 }
 function load(){
   polls++;

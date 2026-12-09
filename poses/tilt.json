@@ -1,19 +1,15 @@
 {
-  "generated": "2026-12-09T08:13:52Z",
-  "kind": "highest forearm tilt the owner wants",
-  "note": "Ceiling for [ and ]. The front-wheel arms must not drive past this attitude.",
-  "roll": 29.43,
-  "pitch": -0.5,
-  "yaw": -24.3,
+  "generated": "2026-12-09T09:58:27Z",
+  "kind": "fore-wheel arms at full travel",
+  "roll": 39.69,
+  "pitch": -0.83,
   "levers": {
-    "21": -63.0,
-    "51": 62.0
+    "21": -58.0,
+    "51": 60.0
   },
-  "previous": {
-    "roll": 7.13,
-    "levers": {
-      "21": -18.0,
-      "51": 16.0
-    }
-  }
+  "neutral_reference": {
+    "21": -27.0,
+    "51": 25.0
+  },
+  "note": "neutral was zeroed at 21:-27 / 51:+25; this pose is 58-60 units from it and is as far as the arms go. Ceiling for tilt."
 }

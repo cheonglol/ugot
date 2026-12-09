@@ -896,9 +896,12 @@ class H(BaseHTTPRequestHandler):
             self._send(200, json.dumps({"progress": round(pos, 3)}).encode())
         elif u.path == "/zero":
             j = (q.get("j") or ["61"])[0]
+            raw = None
             with lock:
-                s = dict(buf[-1]) if buf else {}
-            raw = s.get("s%s" % j)
+                for row in reversed(buf):
+                    if row.get("s%s" % j) is not None:
+                        raw = row["s%s" % j]
+                        break
             if raw is None:
                 self._send(503, b'{"error":"no angle yet"}')
                 return
