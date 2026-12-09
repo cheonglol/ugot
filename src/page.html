@@ -334,9 +334,16 @@ function ikSend(mx,my){
 function drawHud(){
   const c=document.getElementById('hud'); if(!c||!data) return;
   const x=c.getContext('2d'); x.clearRect(0,0,88,88);
-  const s=lastWith(['s'+(joint('base')||61)]); if(!s) return;
-  const base=s['s'+(joint('base')||61)];
-  if(base==null) return;
+  const s=lastWith(['s'+(joint('base')||61)]);
+  const base = s ? s['s'+(joint('base')||61)] : null;
+  if(base==null){
+    // still draw the dial so you can see it is alive
+    const xx=c.getContext('2d');
+    xx.strokeStyle='#262626'; xx.beginPath(); xx.arc(44,44,36,0,7); xx.stroke();
+    xx.strokeStyle='#444'; xx.beginPath(); xx.moveTo(44,44); xx.lineTo(44,16); xx.stroke();
+    document.getElementById('hudtxt').textContent='swivel --';
+    return;
+  }
   // first reading becomes 12 o'clock, unless the base has been zeroed
   if(hudRef===null){ hudRef = (CFG && CFG.offsets && CFG.offsets['61']) ? 0 : base; }
   const shown = base - hudRef;
@@ -443,7 +450,9 @@ function load(){
   .then(j=>{
     data=j; const lt=last();
     if(!lt){ statEl().textContent='poly '+polls+': server up, no samples - robot on Wi-Fi?'; return; }
-    SERIES.forEach(drawPanel); drawArm(); drawHud();
+    SERIES.forEach(drawPanel);
+    try{ drawArm(); }catch(e){ console.warn('arm', e); }
+    try{ drawHud(); }catch(e){ console.warn('hud', e); }
     const vt=document.getElementById('vicetxt');
     if(vt){ vt.textContent = (j.vice===1 ? 'vice: GRIP' : (j.vice===0 ? 'vice: RELEASE' : 'vice: --')); }
     statEl().innerHTML='<span style="color:#555">poll '+polls+' n='+j.samples.length+'</span> '+
