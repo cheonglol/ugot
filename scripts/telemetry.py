@@ -19,6 +19,8 @@ Reason this drives motors directly: model_common_move() produces nothing on this
 build - measured zero motor speed and zero yaw for forward, turn and back.
 """
 
+import contextlib
+import io
 import json
 import os
 import sys
@@ -190,12 +192,9 @@ def _poller_session():
                 devices = discover(bot)
                 last_refresh = time.time()
 
-            if reading and slot == 3 and tick % 3 == 0:
-                # Camera. The SDK prints "No camera data received" on every empty
-                # read, which floods the log; swallow it, report once on change.
+            if tick % 6 == 0:
                 try:
-                    import contextlib, io as _io
-                    with contextlib.redirect_stdout(_io.StringIO()):
+                    with contextlib.redirect_stdout(io.StringIO()):
                         frame = bot.read_camera_data()
                     if frame:
                         if cam_state["s"] != "ok":
@@ -204,13 +203,8 @@ def _poller_session():
                         with lock:
                             jpeg["bytes"] = frame
                             jpeg["t"] = time.time()
-                    elif cam_state["s"] != "empty":
-                        cam_state["s"] = "empty"
-                        print("camera: no frames from the robot")
-                except Exception as e:
-                    if cam_state["s"] != "err":
-                        cam_state["s"] = "err"
-                        print("camera error:", str(e)[:60])
+                except Exception:
+                    pass
 
             # vice state, every 2 s
             if time.time() - clamp.get("t", 0) > 2.0:
@@ -826,6 +820,33 @@ def _poller_session():
             if time.time() - last_ok > 6.0:
                 raise RuntimeError("no data from the robot for 5 s - reconnecting")
             time.sleep(0.005)
+
+
+def camera_loop():
+    # own connection and thread: frames at 10 fps whatever the control loop does
+    while not stop_event.is_set():
+        try:
+            cb = ugot.UGOT()
+            cb.initialize(ADDR)
+            cb.open_camera()
+            while not stop_event.is_set():
+                with contextlib.redirect_stdout(io.StringIO()):
+                    frame = cb.read_camera_data()
+                if frame:
+                    if cam_state["s"] != "ok":
+                        cam_state["s"] = "ok"
+                        print("camera: frames")
+                    with lock:
+                        jpeg["bytes"] = frame
+                        jpeg["t"] = time.time()
+                    time.sleep(0.1)
+                else:
+                    time.sleep(0.05)
+        except Exception as e:
+            if cam_state["s"] != "err":
+                cam_state["s"] = "err"
+                print("camera thread:", str(e).splitlines()[0])
+            stop_event.wait(2.0)
 
 
 def poller():
