@@ -148,11 +148,14 @@ def _poller_session():
     last_ok = time.time()
     with open(LOGPATH, "w") as f:
         while not stop_event.is_set():
+            tick += 1
+            slot = (tick // 3) % 4
+            reading = (tick % 3) == 0
             if time.time() - last_refresh > REFRESH:
                 devices = discover(bot)
                 last_refresh = time.time()
 
-            if (tick % 4) == 3:
+            if reading and slot == 3:
                 # Camera. The SDK prints "No camera data received" on every empty
                 # read, which floods the log; swallow it, report once on change.
                 try:
@@ -205,7 +208,6 @@ def _poller_session():
                             tts["voice"] = 0
                         print("battery announce:", v, "%", say)
 
-            tick += 1
             rec = dict(state)
             rec["t"] = now()
             rec["batt"] = batt["v"]
@@ -213,8 +215,7 @@ def _poller_session():
             # gyro and servo angles every other tick; the rest less often. The
             # command path below runs on every tick, so control rate is no longer
             # tied to how long a full sensor sweep takes.
-            slot = tick % 4
-            if slot == 0:
+            if reading and slot == 0:
                 try:
                     g = bot.read_gyro_data()
                     last_ok = time.time()
@@ -223,7 +224,7 @@ def _poller_session():
                     rec["yaw"] = round(float(g[2]), 2)
                 except Exception:
                     pass
-            sids = sorted(devices["servo"]) if slot == 1 else []
+            sids = sorted(devices["servo"]) if (reading and slot == 1) else []
             if sids:
                 try:
                     ang = bot.read_servo_angle(sids)
@@ -234,14 +235,14 @@ def _poller_session():
                         rec["serr"] = "empty response %r" % (ang,)
                 except Exception as e:
                     rec["serr"] = str(e)[:120]
-            for mid in ((21, 31) if slot == 2 else ()):
+            for mid in ((21, 31) if (reading and slot == 2) else ()):
                 try:
                     ma = bot.read_motor_angle(mid)
                     if str(mid) in ma:
                         rec["a%d" % mid] = ma[str(mid)]
                 except Exception:
                     pass
-            mids = sorted(devices["motor"]) if slot == 2 else []
+            mids = sorted(devices["motor"]) if (reading and slot == 2) else []
             if mids:
                 try:
                     spd = bot.read_motor_speed(mids)
@@ -250,7 +251,7 @@ def _poller_session():
                             rec["m%d" % m] = spd[str(m)]
                 except Exception:
                     pass
-            for d in (sorted(devices["distance"]) if slot == 2 else []):
+            for d in (sorted(devices["distance"]) if (reading and slot == 2) else []):
                 try:
                     rec["d%d" % d] = bot.read_distance_data(d)
                 except Exception:
@@ -674,7 +675,7 @@ def _poller_session():
             # seconds, bail out: the supervisor builds a fresh client.
             if time.time() - last_ok > 6.0:
                 raise RuntimeError("no data from the robot for 5 s - reconnecting")
-            time.sleep(0.03)
+            time.sleep(0.01)
 
 
 def poller():
@@ -810,6 +811,28 @@ class H(BaseHTTPRequestHandler):
                 liftp["ts"] = time.time()
                 pos = liftp["p"]
             self._send(200, json.dumps({"progress": round(pos, 3)}).encode())
+        elif u.path == "/capture":
+            name = (q.get("name") or ["pose"])[0].replace("/", "_")[:24]
+            s = {}
+            with lock:
+                if buf:
+                    s = dict(buf[-1])
+            arm = {k[1:]: s[k] for k in s if k.startswith("s") and s[k] is not None}
+            if not arm:
+                self._send(503, b'{"error":"no angles yet"}')
+                return
+            path = os.path.join(HERE, "poses", name + ".json")
+            try:
+                with open(path) as fh:
+                    old = json.load(fh)
+            except Exception:
+                old = {}
+            old.setdefault("poses", {})
+            old["poses"][name] = arm
+            old["captured"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            with open(path, "w") as fh:
+                json.dump(old, fh, indent=2)
+            self._send(200, json.dumps({"saved": path, "angles": arm}).encode())
         elif u.path == "/nudge":
             try:
                 j = int(float(q.get("j", ["63"])[0]))

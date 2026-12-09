@@ -119,6 +119,10 @@ def cmd_quiet(a):
     print("all joints released, motors off")
 
 
+def cmd_capture(a):
+    print(get("/capture?name=" + a.name))
+
+
 def cmd_nudge(a):
     print(get("/nudge?j=%d&d=%s" % (a.joint, a.degrees)))
 
@@ -162,6 +166,8 @@ c = sub.add_parser("clamp"); c.add_argument("state", choices=("close", "open", "
 sub.add_parser("stop").set_defaults(fn=cmd_stop)
 sub.add_parser("quiet").set_defaults(fn=cmd_quiet)
 sub.add_parser("hold").set_defaults(fn=cmd_hold)
+cap = sub.add_parser("capture"); cap.add_argument("name", nargs="?", default="pose")
+cap.set_defaults(fn=cmd_capture)
 n = sub.add_parser("nudge"); n.add_argument("joint", type=int); n.add_argument("degrees")
 n.set_defaults(fn=cmd_nudge)
 
