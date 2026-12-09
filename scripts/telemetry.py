@@ -107,7 +107,7 @@ LOW_LINE = "Battery low, thirty percent. Charge me soon."
 # Arm motion shaping. A servo that is idle ramps up instead of snapping to full
 # speed; a joint already moving fast ignores a sudden reversal that arrives
 # inside GRACE, because that is usually a late packet rather than a real command.
-JOG_ACCEL = 4000.0  # effectively instant: no ramp
+JOG_ACCEL = 900.0   # trapezoid: 0->30 in ~33 ms, smooth edges, no perceptible delay
 JOG_KICK = 10       # below this the servo barely moves, so never send less
 JOG_MAX = 60
 JOG_FAST = 20       # above this the joint counts as already moving
