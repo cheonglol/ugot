@@ -68,6 +68,9 @@
       <label class="k"><input type="checkbox" id="armmirror"> mirror</label>
       <label class="k"><input type="checkbox" id="armrot"> rotate 180</label>
       <label class="k"><input type="checkbox" id="armelbow"> elbow -</label>
+      <label class="k"><input type="checkbox" id="armwrist"> wrist -</label>
+      <span class="k">base</span>
+      <input id="offbase" type="number" value="16" style="width:52px;background:#1e1e1e;border:1px solid #333;color:#ddd;border-radius:4px">px
       <span class="k">off</span>
       <input id="offb" type="number" value="-16" style="width:52px;background:#1e1e1e;border:1px solid #333;color:#ddd;border-radius:4px">b
       <input id="offf" type="number" value="-15" style="width:52px;background:#1e1e1e;border:1px solid #333;color:#ddd;border-radius:4px">f
@@ -239,11 +242,13 @@ function drawArm(){
   const A1=rad(bicep+OB+rot)*(flip?-1:1);
   const esign=(document.getElementById('armelbow')&&document.getElementById('armelbow').checked)?-1:1;
   const A2=A1+esign*rad(fore+OF-90)*(flip?-1:1);
-  const A3=A2+esign*rad(wrist+OW)*(flip?-1:1);
+  const wsign=(document.getElementById('armwrist')&&document.getElementById('armwrist').checked)?-1:1;
+  const A3=A2+esign*wsign*rad(wrist+OW)*(flip?-1:1);
   const x1=Math.sin(A1)*L1*mir, y1=-Math.cos(A1)*L1;
   const x2=x1+Math.sin(A2)*L2*mir, y2=y1-Math.cos(A2)*L2;
   const x3=x2+Math.sin(A3)*L3*mir, y3=y2-Math.cos(A3)*L3;
-  const pts=[[0,0],[x1,y1],[x2,y2],[x3,y3]];
+  const bo=num('offbase',16);          // neck offset from the swivel pivot
+  const pts=[[0,0],[bo*mir,y1],[bo*mir+x2,y2],[bo*mir+x3,y3]];
 
   // base sits at the bottom of the box; the arm rises from it
   const xs=pts.map(p=>p[0]), ys=pts.map(p=>p[1]);
@@ -380,10 +385,10 @@ document.getElementById('setDead').onclick=()=>{
       Object.entries(j.deadzone||{}).map(([k,v])=>k+':'+v).join(' ');
   }).catch(()=>{});
 };
-['offb','offf','offw'].forEach(id=>{
+['offb','offf','offw','offbase'].forEach(id=>{
   const e=document.getElementById(id); if(e) e.oninput=()=>{ if(data){ drawArm(); } };
 });
-['armflip','armmirror','armrot','armelbow'].forEach(id=>{ const e=document.getElementById(id); if(e) e.onchange=()=>{ if(data) drawArm(); }; });
+['armflip','armmirror','armrot','armelbow','armwrist'].forEach(id=>{ const e=document.getElementById(id); if(e) e.onchange=()=>{ if(data) drawArm(); }; });
 document.getElementById('armflip').onchange=()=>{ if(data){ SERIES.forEach(drawPanel); drawArm(); } };
 document.getElementById('setThresh').onclick=()=>{
   fetch('/threshold?set=1').then(r=>r.json()).then(j=>{
