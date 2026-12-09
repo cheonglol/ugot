@@ -82,6 +82,9 @@
       <div class="k" id="hudtxt">swivel --</div>
     </div>
     <div class="row">
+      <button id="calStraight">calibrate: arm straight up</button>
+    </div>
+    <div class="row">
       <button id="zeroBase">zero base</button>
       <button id="zeroTilt">zero tilt (flat)</button>
     </div>
@@ -369,6 +372,20 @@ function drawHud(){
   x.fillStyle='#666'; x.font='10px system-ui'; x.fillText('fwd', 38, 10);
   document.getElementById('hudtxt').textContent='swivel '+(shown>0?'+':'')+shown.toFixed(0)+'\u00b0';
 }
+/* if the arm is straight up, every segment angle is 0 by definition, so the
+   offsets fall out of the current readings with no guessing */
+document.getElementById('calStraight').onclick=()=>{
+  const s=lastWith(['s'+(joint('bicep')||62),'s'+(joint('forearm')||63),'s'+(joint('wrist')||64)]);
+  if(!s){ document.getElementById('heard').textContent='no angles yet'; return; }
+  const b=s['s'+(joint('bicep')||62)], f=s['s'+(joint('forearm')||63)], w=s['s'+(joint('wrist')||64)];
+  const set=(id,v)=>{ const e=document.getElementById(id); if(e) e.value=v; };
+  set('offb', -b);
+  set('offf', 90 - f);
+  set('offw', -w);
+  document.getElementById('heard').textContent='straight-up offsets: b'+(-b)+' f'+(90-f)+' w'+(-w);
+  try{ localStorage.setItem('ugot.cal', JSON.stringify({b:-b,f:90-f,w:-w})); }catch(e){}
+  if(data) drawArm();
+};
 document.getElementById('zeroBase').onclick=()=>{
   hudRef = null;
   fetch('/zero?j='+(joint('base')||61)).then(()=>fetch('/config')).then(r=>r.json()).then(j=>CFG=j).catch(()=>{});
