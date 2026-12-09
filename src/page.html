@@ -62,6 +62,7 @@
   <div class="col" id="right"><div id="graphs"></div>
 <div id="calib" style="margin-top:14px">
     <div class="ptitle">calibration</div>
+    <div class="row"><label class="k"><input type="checkbox" id="armflip"> flip drawing</label></div>
     <canvas id="armv" style="width:100%;height:150px;display:block;background:#151515;border-radius:6px"></canvas>
     <div style="display:flex;gap:10px;align-items:center;margin-top:6px">
       <canvas id="hud" width="88" height="88" style="background:#151515;border-radius:50%"></canvas>
@@ -73,6 +74,7 @@
     </div>
     <div class="row">
       <button id="setThresh">set threshold here</button>
+      <button id="setDead">deadzone end</button>
       <span class="k" id="threshtxt">threshold --</span>
     </div>
     <div class="row">
@@ -217,9 +219,10 @@ function drawArm(){
   const rad=d=>d*Math.PI/180;
   const L1=52, L2=44, L3=22;
   const ox=W*0.35, oy=H-16;
-  let A1=rad(bicep), p1=[ox+Math.sin(A1)*L1, oy-Math.cos(A1)*L1];
-  let A2=A1+rad(fore-90), p2=[p1[0]+Math.sin(A2)*L2, p1[1]-Math.cos(A2)*L2];
-  let A3=A2+rad(wrist), p3=[p2[0]+Math.sin(A3)*L3, p2[1]-Math.cos(A3)*L3];
+  const flip=document.getElementById('armflip') && document.getElementById('armflip').checked ? -1 : 1;
+  let A1=rad(bicep)*flip, p1=[ox+Math.sin(A1)*L1, oy-Math.cos(A1)*L1];
+  let A2=A1+(rad(fore-90)*flip), p2=[p1[0]+Math.sin(A2)*L2, p1[1]-Math.cos(A2)*L2];
+  let A3=A2+(rad(wrist)*flip), p3=[p2[0]+Math.sin(A3)*L3, p2[1]-Math.cos(A3)*L3];
   x.strokeStyle='#2a2a2a'; x.beginPath(); x.moveTo(0,oy); x.lineTo(W,oy); x.stroke();
   x.strokeStyle='#4ea1ff'; x.lineWidth=2.4; x.beginPath();
   x.moveTo(ox,oy); x.lineTo(p1[0],p1[1]); x.lineTo(p2[0],p2[1]); x.stroke();
@@ -275,6 +278,13 @@ document.getElementById('zeroTilt').onclick=()=>{
   fetch('/zero?j='+t[0]).then(()=>fetch('/zero?j='+t[1])).catch(()=>{});
   document.getElementById('heard').textContent='tilt zeroed at this pose';
 };
+document.getElementById('setDead').onclick=()=>{
+  fetch('/deadzone?set=1').then(r=>r.json()).then(j=>{
+    document.getElementById('heard').textContent='deadzone end recorded '+
+      Object.entries(j.deadzone||{}).map(([k,v])=>k+':'+v).join(' ');
+  }).catch(()=>{});
+};
+document.getElementById('armflip').onchange=()=>{ if(data){ SERIES.forEach(drawPanel); drawArm(); } };
 document.getElementById('setThresh').onclick=()=>{
   fetch('/threshold?set=1').then(r=>r.json()).then(j=>{
     document.getElementById('threshtxt').textContent='threshold '+(j.threshold??'--')+'\u00b0';

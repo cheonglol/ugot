@@ -78,12 +78,16 @@ watch = {}                                   # joint/motor id -> (commanded_at, 
 manual = {}          # joint -> time until which we keep our hands off it
 last_cmd = {}        # joint -> when we last sent it a speed
 stops = {}           # joint -> list of (angle, direction) where it has stalled before
+tiltroll = {"to": None, "t0": 0.0}   # tilt commanded in degrees of ROLL, not arm angle
+deadzone = {}                         # lever angle where real tilt starts
 grab = {"targets": None, "t0": 0.0, "T": 2.0, "joints": tuple(C.LIFT_JOINTS)}   # arm only: no wrist, no tilt   # synchronised move
 CALIB_FILE = os.path.join(HERE, "poses", "calib.json")
 try:
     with open(CALIB_FILE) as _cf:
-        offsets = {str(k): float(v) for k, v in json.load(_cf).get("offsets", {}).items()}
+        _blob = json.load(_cf)
+        offsets = {str(k): float(v) for k, v in _blob.get("offsets", {}).items()}
 except Exception:
+    _blob = {}
     offsets = {}
 for _j in ("61", "62", "63", "64"):
     offsets.setdefault(_j, 0.0)
@@ -467,6 +471,45 @@ def _poller_session():
                     bot.set_volume(int(vol))
                 except Exception:
                     pass
+
+            # tilt on roll feedback: the arms have a deadzone, so push until the
+            # gyro actually moves. 21 negative / 51 positive raises roll.
+            with lock:
+                tr = dict(tiltroll)
+            if tr["to"] is not None:
+                roll_now = rec.get("roll")
+                if roll_now is None:
+                    pass
+                else:
+                    err = tr["to"] - roll_now
+                    if tr.get("sign") is None:
+                        with lock:
+                            tiltroll["sign"] = 1 if err > 0 else -1
+                    elif (err > 0) != (tr["sign"] > 0):
+                        with lock:
+                            tiltroll["to"] = None      # crossed the target: stop, do not reverse
+                    lim = roll_guard.get("max")
+                    if abs(err) <= 0.7 or (lim is not None and roll_now >= lim and err > 0):
+                        for j in C.TILT_JOINTS:
+                            try:
+                                bot.turn_servo_speed(int(j), 0)
+                            except Exception:
+                                pass
+                        with lock:
+                            tiltroll["to"] = None
+                    else:
+                        if time.time() - tr["t0"] > 6.0:
+                            with lock:
+                                tiltroll["to"] = None
+                            print("tilt: gave up, no roll change in 6 s")
+                        sp = int(max(-38, min(38, err * 4)))
+                        if abs(sp) < 12:
+                            sp = 12 if sp > 0 else -12
+                        try:
+                            bot.turn_servo_speed(int(C.J_TILT_L), -sp)
+                            bot.turn_servo_speed(int(C.J_TILT_R), sp)
+                        except Exception:
+                            pass
 
             # time-synchronised move: every joint travels its own distance in the
             # same wall-clock time, so they arrive together like a grabber.
@@ -915,6 +958,35 @@ class H(BaseHTTPRequestHandler):
                     print("calib save failed:", e)
             self._send(200, json.dumps({"joint": j, "offset": round(off, 1), "now_reads": 0,
                                         "saved": True}).encode())
+        elif u.path == "/deadzone":
+            if (q.get("set") or ["0"])[0] == "1":
+                vals = {}
+                with lock:
+                    for row in reversed(buf):
+                        if row.get("s21") is not None:
+                            vals = {"21": row.get("s21"), "51": row.get("s51")}
+                            break
+                if not vals:
+                    self._send(503, b'{"error":"no angles yet"}')
+                    return
+                try:
+                    with open(CALIB_FILE) as fh:
+                        blob = json.load(fh)
+                except Exception:
+                    blob = {}
+                blob["deadzone"] = vals
+                try:
+                    with open(CALIB_FILE, "w") as fh:
+                        json.dump(blob, fh, indent=2)
+                except Exception:
+                    pass
+                with lock:
+                    deadzone.clear()
+                    deadzone.update(vals)
+                self._send(200, json.dumps({"deadzone": vals}).encode())
+            else:
+                with lock:
+                    self._send(200, json.dumps({"deadzone": dict(deadzone)}).encode())
         elif u.path == "/threshold":
             if (q.get("set") or ["0"])[0] == "1":
                 s = {}
@@ -951,6 +1023,7 @@ class H(BaseHTTPRequestHandler):
                     "servo_min": C.SERVO_MIN, "servo_max": C.SERVO_MAX,
                     "tilt_travel": getattr(C, "TILT_TRAVEL", 52),
                     "offsets": dict(offsets),
+                    "deadzone": dict(deadzone),
                     "threshold": roll_guard.get("max"),
                 }
             try:
@@ -1037,6 +1110,33 @@ class H(BaseHTTPRequestHandler):
             with open(path, "w") as fh:
                 json.dump(old, fh, indent=2)
             self._send(200, json.dumps({"saved": path, "angles": arm}).encode())
+        elif u.path == "/tiltroll":
+            with lock:
+                roll_now = None
+                for row in reversed(buf):
+                    if row.get("roll") is not None:
+                        roll_now = row["roll"]
+                        break
+            if roll_now is None:
+                self._send(503, b'{"error":"no attitude yet"}')
+                return
+            if "to" in q:
+                try:
+                    target = float(q["to"][0])
+                except ValueError:
+                    self._send(400, b'{"error":"bad to"}')
+                    return
+            else:
+                d = float(q.get("d", ["5"])[0])
+                base_t = tiltroll["to"] if tiltroll["to"] is not None else roll_now
+                target = base_t + d
+            lim = roll_guard.get("max")
+            if lim is not None:
+                target = min(target, float(lim))
+            with lock:
+                tiltroll["to"] = target
+                tiltroll["t0"] = time.time()
+            self._send(200, json.dumps({"roll_now": roll_now, "target": target}).encode())
         elif u.path == "/go":
             try:
                 j = int(float(q.get("j", ["62"])[0]))
