@@ -1,0 +1,12 @@
+{
+  "generated": "2026-12-09T08:12:49Z",
+  "kind": "all four wheels on the floor",
+  "note": "Ceiling for the tilt. The front-wheel arms must not drive past this; roll is the measured attitude, levers are the positions that produced it.",
+  "roll": 7.13,
+  "pitch": -0.31,
+  "yaw": -27.6,
+  "levers": {
+    "21": -18.0,
+    "51": 16.0
+  }
+}

@@ -64,7 +64,12 @@ cam_state = {"s": None}
 batt = {"v": None, "chg": False, "t": 0.0}   # polled every 2 s
 lift = {"cmd": None}                        # requested motor angle delta for the shell
 flex = {"targets": None, "tid": 0}           # smooth arm interpolation between poses
-roll_guard = {"last": 0.0}                   # previous roll, for the tilt limit
+roll_guard = {"last": 0.0, "max": None}      # previous roll, and the captured ceiling
+try:
+    with open(os.path.join(HERE, "poses", "tilt.json")) as _tf:
+        roll_guard["max"] = float(json.load(_tf)["roll"])
+except Exception:
+    roll_guard["max"] = None
 announced = set()   # battery thresholds already spoken this charge cycle
 charge_cycle = {"state": None}
 
@@ -288,8 +293,12 @@ def poller():
                     sent = JOG_KICK if sent > 0 else -JOG_KICK
                 roll_now = rec.get("roll")
                 if int(j) in (21, 51) and roll_now is not None:
-                    if abs(roll_now) >= 30.0 and abs(roll_now) >= abs(roll_guard["last"]):
-                        sent = 0          # tilt already extreme and getting worse
+                    ceiling = roll_guard["max"]
+                    growing = abs(roll_now) >= abs(roll_guard["last"])
+                    if ceiling is not None and abs(roll_now) >= abs(ceiling) + 1.0 and growing:
+                        sent = 0          # never past the pose where all four wheels touch
+                    elif abs(roll_now) >= 30.0 and growing:
+                        sent = 0          # hard stop if the capture is missing
                 ang = rec.get("s%d" % j)
                 if ang is not None:
                     if ang >= 172 and sent > 0:
@@ -794,8 +803,11 @@ function tiltRun(speed){
   if(tiltTimer){ clearInterval(tiltTimer); tiltTimer=null; }
   const send=()=>{ TILT.forEach((j,i)=>fetch(`/jog?j=${j}&s=${i?-speed:speed}`).catch(()=>{})); };
   if(!speed){ TILT.forEach(j=>fetch(`/jog?j=${j}&s=0`).catch(()=>{})); return; }
+  // one press = one short nudge, so a held key cannot walk past the ceiling
+  let n=0;
   send();
-  tiltTimer=setInterval(send,150);
+  tiltTimer=setInterval(()=>{ send(); if(++n>=2){ clearInterval(tiltTimer); tiltTimer=null;
+    TILT.forEach(j=>fetch(`/jog?j=${j}&s=0`).catch(()=>{})); } },150);
 }
 function setMotorLogin(m,speed){
   motorHeld[m]=speed;
