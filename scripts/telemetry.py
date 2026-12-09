@@ -67,7 +67,7 @@ cam_state = {"s": None}
 stop_event = threading.Event()
 batt = {"v": None, "chg": False, "t": 0.0}   # polled every 2 s
 lift = {"cmd": None}                        # requested motor angle delta for the shell
-flex = {"targets": None, "tid": 0}           # smooth arm interpolation between poses
+flex = {"targets": None, "tid": 0, "t0": 0.0, "last": {}}   # smooth arm interpolation between poses
 hold_req = {"on": False}                     # lock the joints so they stop sagging
 roll_guard = {"last": 0.0, "max": None}      # previous roll, and the captured ceiling
 try:
@@ -289,6 +289,12 @@ def _poller_session():
             for j, d in jitems:
                 if int(j) in flexing:
                     continue   # the flex controller owns this joint right now
+                if d["target"] and not d.get("since"):
+                    d["since"] = time.time()
+                elif not d["target"]:
+                    d["since"] = 0.0
+                if d.get("since") and time.time() - d["since"] > 8.0:
+                    d["target"] = 0          # a held key cannot run forever
                 target = d["target"] if (time.time() - d["ts"]) <= JOG_DEADMAN else 0
                 v = d["v"]
                 if v < target:
@@ -319,9 +325,10 @@ def _poller_session():
                         bot.stop_servo(int(j), lock=False)
                 except Exception:
                     pass
+                d["ts"] = d["ts"]
                 with lock:
                     if j in jog:
-                        jog[j].update(v=v, sent=sent)
+                        jog[j].update(v=v, sent=sent, since=d.get("since", 0.0), target=d["target"])
 
             # hold: lock every joint in place. Stops the sag, hums instead.
             with lock:
@@ -350,6 +357,16 @@ def _poller_session():
             # in instead of slamming. Ends when every joint is within 3 degrees.
             with lock:
                 fl = dict(flex)
+                if fl["targets"] and not fl.get("t0"):
+                    flex["t0"] = time.time()
+                    fl["t0"] = flex["t0"]
+            if fl["targets"] and time.time() - (fl.get("t0") or 0) > 15.0:
+                with lock:
+                    flex["targets"] = None
+                    flex["t0"] = 0.0
+                    flex["last"] = {}
+                print("flex: gave up after 15 s")
+                fl["targets"] = None
             if fl["targets"]:
                 done = True
                 seen = 0
@@ -378,6 +395,8 @@ def _poller_session():
                 if done and seen == len(fl["targets"]):
                     with lock:
                         flex["targets"] = None
+                        flex["t0"] = 0.0
+                        flex["last"] = {}
 
             # shell lift by motor ANGLE, both motors driven to the same target
             with lock:
