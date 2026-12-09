@@ -331,7 +331,10 @@ def _poller_session():
                         sent = 0
                 if sent and d["sent"] != sent:
                     if j not in watch and rec.get("s%d" % j) is not None:
-                        watch[j] = (time.time(), rec["s%d" % j])
+                        # slow commands get a longer grace: a speed-10 jog moves
+                        # well under a degree in a second
+                        win = 2.2 if abs(sent) < 20 else 0.9
+                        watch[j] = (time.time(), rec["s%d" % j], win)
                 fresh = time.time() - d.get("sent_at", 0) > 0.3
                 try:
                     if sent != d["sent"] or fresh:
@@ -350,13 +353,13 @@ def _poller_session():
             # pushing against a stop. Stop it at once - that is what heats the
             # servo and eventually freezes the whole chain.
             for j in list(watch.keys()):
-                started, ang0 = watch[j]
+                started, ang0 = watch[j][0], watch[j][1]
                 cur = rec.get("s%d" % j)
                 if cur is None:
                     continue
-                if abs(cur - ang0) >= 0.6:
+                if abs(cur - ang0) >= 0.3:
                     watch[j] = (time.time(), cur)   # moving: reset the clock
-                elif time.time() - started > 0.8:
+                elif time.time() - started > watch[j][2]:
                     try:
                         bot.turn_servo_speed(int(j), 0)
                         bot.stop_servo(int(j), lock=False)
@@ -856,6 +859,8 @@ function load(){
   .catch(e=>{ statEl().textContent='fetch failed: '+e.message+' - is ./serve.sh up?'; });
 }
 function statEl(){ return document.getElementById('stat'); }
+// holding a key must keep the server fed: it stops anything idle after 1.2 s
+setInterval(()=>{ if(held.up||held.down||held.left||held.right) sendDrive(); },200);
 setInterval(load,500); load();
 </script></body></html>
 """
