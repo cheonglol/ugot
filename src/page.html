@@ -219,7 +219,8 @@ function drawArm(){
   const W=c.clientWidth, H=150; c.width=W*devicePixelRatio; c.height=H*devicePixelRatio;
   const x=c.getContext('2d'); x.scale(devicePixelRatio,devicePixelRatio);
   x.clearRect(0,0,W,H);
-  const s=last(); if(!s) return;
+  const baseId=(CFG?CFG.joints.base:61);
+  const s=lastWith(['s'+baseId,'s'+(CFG?CFG.joints.bicep:62)]); if(!s) return;
   const g=k=>s['s'+k];
   const num=(id,d)=>{ const e=document.getElementById(id); const v=e?parseFloat(e.value):d; return isNaN(v)?d:v; };
   const bicep=g(joint('bicep')||62), fore=g(joint('forearm')||63), wrist=g(joint('wrist')||64);
@@ -304,7 +305,7 @@ function drawArm(){
 function drawHud(){
   const c=document.getElementById('hud'); if(!c||!data) return;
   const x=c.getContext('2d'); x.clearRect(0,0,88,88);
-  const s=last(); if(!s) return;
+  const s=lastWith(['s'+(joint('base')||61)]); if(!s) return;
   const base=s['s'+(joint('base')||61)];
   if(base==null) return;
   // first reading becomes 12 o'clock, unless the base has been zeroed
@@ -359,6 +360,15 @@ function last(){
     if(s.pitch!=null) return s;
   }
   return data.samples[data.samples.length-1];
+}
+function lastWith(keys){
+  // newest row that actually carries these fields; reads are staggered
+  if(!data) return null;
+  for(let i=data.samples.length-1; i>=0 && i>data.samples.length-80; i--){
+    const s=data.samples[i];
+    if(keys.every(k=>s[k]!=null)) return s;
+  }
+  return null;
 }
 function keys(){
   // sensors are read on alternating ticks, so the newest row may be short.
