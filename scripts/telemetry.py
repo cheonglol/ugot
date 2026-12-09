@@ -78,7 +78,7 @@ watch = {}                                   # joint/motor id -> (commanded_at, 
 manual = {}          # joint -> time until which we keep our hands off it
 last_cmd = {}        # joint -> when we last sent it a speed
 stops = {}           # joint -> list of (angle, direction) where it has stalled before
-grab = {"targets": None, "t0": 0.0, "T": 2.0, "joints": tuple(C.LIFT_JOINTS) + (C.J_WRIST,)}   # synchronised move
+grab = {"targets": None, "t0": 0.0, "T": 2.0, "joints": tuple(C.LIFT_JOINTS)}   # arm only: no wrist, no tilt   # synchronised move
 CALIB_FILE = os.path.join(HERE, "poses", "calib.json")
 try:
     with open(CALIB_FILE) as _cf:
@@ -925,7 +925,10 @@ class H(BaseHTTPRequestHandler):
             if name not in poses:
                 self._send(400, b'{"error":"no such pose"}')
                 return
-            tgt = {int(k): float(v) for k, v in poses[name].items()}
+            # the arm lift owns the bicep and forearm. The wrist (vice) and the
+            # front-wheel arms are separate systems and are left alone.
+            tgt = {int(k): float(v) for k, v in poses[name].items()
+                   if int(k) in C.LIFT_JOINTS}
             with lock:
                 flex["targets"] = None
                 jog.clear()
