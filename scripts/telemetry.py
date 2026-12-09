@@ -629,12 +629,15 @@ def poller():
 
 PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>UGOT drive</title>
 <style>
- body{font:13px/1.5 system-ui,sans-serif;background:#111;color:#ddd;margin:0;padding:12px}
+ body{font:13px/1.5 system-ui,sans-serif;background:#111;color:#ddd;margin:0;padding:10px;
+      height:100vh;overflow:hidden;box-sizing:border-box}
  h1{font-size:14px;font-weight:600;margin:0 0 8px}
  .top{display:grid;grid-template-columns:minmax(320px,440px) 210px minmax(300px,1fr);
-      gap:12px;align-items:start}
+      gap:12px;align-items:start;height:calc(100vh - 34px);overflow:hidden}
  .cam{grid-column:1;grid-row:1}
- .pad{grid-column:2;grid-row:1}
+ .pad{grid-column:2;grid-row:1;max-height:calc(100vh - 50px);overflow-y:auto}
+ .cam{max-height:calc(100vh - 50px);overflow-y:auto}
+ #panels{max-height:calc(100vh - 50px)}
  #stat{grid-column:1 / span 2;grid-row:2}
  #panels{grid-column:3;grid-row:1 / span 2;max-height:80vh;overflow-y:auto}
  @media (max-width:1100px){
@@ -643,7 +646,7 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>UGOT drive</ti
    #panels{max-height:none}
  }
  .cam{flex:0 0 auto}
- .cam img{width:650px;max-width:100%;height:auto;border-radius:6px;background:#000;display:block}
+ .cam img{width:100%;max-height:34vh;object-fit:contain;border-radius:6px;background:#000;display:block}
  .pad{flex:0 0 200px}
  .keys{display:grid;grid-template-columns:repeat(3,56px);grid-template-rows:repeat(2,56px);gap:6px}
  .keys button{background:#1e1e1e;border:1px solid #333;color:#ddd;border-radius:8px;font-size:18px;cursor:pointer}
@@ -1074,7 +1077,14 @@ class H(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         q = parse_qs(u.query)
         if u.path == "/":
-            self._send(200, PAGE.replace("__BUILD__", BUILD_ID).encode(), "text/html")
+            body = PAGE.replace("__BUILD__", BUILD_ID).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store, must-revalidate")
+            self.send_header("Pragma", "no-cache")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
         elif u.path == "/stream":
             self.send_response(200)
             self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
