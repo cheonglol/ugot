@@ -1155,6 +1155,35 @@ class H(BaseHTTPRequestHandler):
             with open(path, "w") as fh:
                 json.dump(old, fh, indent=2)
             self._send(200, json.dumps({"saved": path, "angles": arm}).encode())
+        elif u.path == "/pose":
+            vals = {}
+            for k in ("b", "f", "w"):
+                if k in q:
+                    try:
+                        vals[int(k.replace("b", str(C.J_BICEP)).replace("f", str(C.J_FOREARM)).replace("w", str(C.J_WRIST)))] = float(q[k][0])
+                    except ValueError:
+                        pass
+            if not vals:
+                self._send(400, b'{"error":"bad pose"}')
+                return
+            with lock:
+                tgt = {j: max(C.SERVO_MIN, min(C.SERVO_MAX, a)) for j, a in vals.items()}
+                grab["targets"] = tgt
+                grab["joints"] = tuple(tgt.keys())
+                grab["t0"] = time.time()
+                travel = 0.0
+                for j, a in tgt.items():
+                    cur = None
+                    for row in reversed(buf):
+                        if row.get("s%d" % j) is not None:
+                            cur = row["s%d" % j]
+                            break
+                    if cur is not None:
+                        travel = max(travel, abs(a - cur))
+                grab["T"] = max(0.35, min(3.0, travel / 70.0))
+                flex["targets"] = None
+            self._send(200, json.dumps({"targets": {str(k): v for k, v in tgt.items()},
+                                        "secs": round(grab["T"], 2)}).encode())
         elif u.path == "/tiltroll":
             with lock:
                 roll_now = None

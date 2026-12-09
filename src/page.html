@@ -268,6 +268,22 @@ function drawArm(){
   });
 }
 
+/* drag the tip: solve the two-link geometry, then one synchronised /pose */
+function ikSend(mx,my){
+  const g=window.armGeom; if(!g) return;
+  const mir=(document.getElementById('armmirror')&&document.getElementById('armmirror').checked)?-1:1;
+  const L1=100, L2=84;
+  let x=(mx-g.ox)/g.k*mir, Y=-(my-g.oy)/g.k;
+  const r=Math.max(1,Math.min(L1+L2-2, Math.hypot(x,Y)));
+  const phi=Math.atan2(x,Y);
+  const cosE=(r*r-L1*L1-L2*L2)/(2*L1*L2);
+  const E=Math.acos(Math.max(-1,Math.min(1,cosE)));
+  const A1=(phi-Math.atan2(L2*Math.sin(E), L1+L2*Math.cos(E)))*180/Math.PI;
+  const bicep=Math.round(A1 - g.OB);
+  const fore=Math.round(E*180/Math.PI + 90 - g.OF);
+  fetch(`/pose?b=${bicep}&f=${fore}`).catch(()=>{});
+  const el=document.getElementById('heard'); if(el) el.textContent='ik bicep '+bicep+' forearm '+fore;
+}
 /* drag a joint handle: the handle angle becomes that joint's target */
 (function(){
   const c=document.getElementById('armv');
@@ -286,14 +302,20 @@ function drawArm(){
   function send(j,a){
     fetch(`/go?j=${j}&a=${Math.round(a)}`).catch(()=>{});
   }
+  let ikTimer=null, ikLast=0;
   c.addEventListener('pointerdown',e=>{
     const h=pick(e.offsetX,e.offsetY);
-    if(!h) return;
-    drag=h; c.setPointerCapture(e.pointerId);
-    document.getElementById('heard').textContent='drag '+h.name;
+    c.setPointerCapture(e.pointerId);
+    drag=h;
+    ikLast=0;
+    if(!h){ ikSend(e.offsetX,e.offsetY); }
   });
   c.addEventListener('pointermove',e=>{
-    if(!drag) return;
+    if(!drag){
+      const now=performance.now();
+      if(now-ikLast>120){ ikLast=now; ikSend(e.offsetX,e.offsetY); }
+      return;
+    }
     const g=window.armGeom; if(!g) return;
     const anchor = drag.i===1 ? g.P[0] : (drag.i===2 ? g.P[1] : g.P[2]);
     const dx=e.offsetX-anchor[0], dy=e.offsetY-anchor[1];
