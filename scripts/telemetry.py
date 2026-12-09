@@ -69,6 +69,7 @@ batt = {"v": None, "chg": False, "t": 0.0}   # polled every 2 s
 lift = {"cmd": None}                        # requested motor angle delta for the shell
 flex = {"targets": None, "tid": 0, "t0": 0.0, "last": {}}   # smooth arm interpolation between poses
 hold_req = {"on": False}                     # lock the joints so they stop sagging
+nudge = {}                                   # joint id -> target angle for fine trim
 roll_guard = {"last": 0.0, "max": None}      # previous roll, and the captured ceiling
 try:
     with open(os.path.join(HERE, "poses", "tilt.json")) as _tf:
@@ -329,6 +330,31 @@ def _poller_session():
                 with lock:
                     if j in jog:
                         jog[j].update(v=v, sent=sent, since=d.get("since", 0.0), target=d["target"])
+
+            # fine trim: move one joint by a degree or two and stop there
+            with lock:
+                nitem = list(nudge.items())
+            for j, tgt in nitem:
+                cur = rec.get("s%d" % j)
+                if cur is None:
+                    continue
+                err = tgt - cur
+                if abs(err) <= 0.8:
+                    try:
+                        bot.turn_servo_speed(int(j), 0)
+                        bot.stop_servo(int(j), lock=False)
+                    except Exception:
+                        pass
+                    with lock:
+                        nudge.pop(j, None)
+                    continue
+                sp = int(max(-10, min(10, err * 6)))
+                if abs(sp) < 8:
+                    sp = 8 if sp > 0 else -8
+                try:
+                    bot.turn_servo_speed(int(j), sp)
+                except Exception:
+                    pass
 
             # hold: lock every joint in place. Stops the sag, hums instead.
             with lock:
@@ -1084,6 +1110,24 @@ class H(BaseHTTPRequestHandler):
             with lock:
                 ttsq["items"] = [i for i in ttsq["items"] if i["state"] == "speaking"]
             self._send(200, b'{"ok":true}')
+        elif u.path == "/nudge":
+            try:
+                j = int(float(q.get("j", ["63"])[0]))
+                d = max(-20.0, min(20.0, float(q.get("d", ["1"])[0])))
+            except ValueError:
+                self._send(400, b'{"error":"bad nudge"}')
+                return
+            cur = None
+            with lock:
+                s = buf[-1] if buf else {}
+                cur = s.get("s%d" % j)
+            if cur is None:
+                self._send(503, b'{"error":"no angle"}')
+                return
+            target = round(cur + d, 1)
+            with lock:
+                nudge[j] = target
+            self._send(200, json.dumps({"j": j, "from": cur, "to": target}).encode())
         elif u.path == "/audio":
             with lock:
                 payload = {"heard": {"text": listen["text"], "t": listen["t"]},
