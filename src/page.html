@@ -65,6 +65,7 @@
     <div class="ptitle">calibration</div>
     <div class="row">
       <label class="k"><input type="checkbox" id="armflip"> flip</label>
+      <label class="k"><input type="checkbox" id="armmirror"> mirror</label>
       <span class="k">off</span>
       <input id="offb" type="number" value="145" style="width:52px;background:#1e1e1e;border:1px solid #333;color:#ddd;border-radius:4px">b
       <input id="offf" type="number" value="95" style="width:52px;background:#1e1e1e;border:1px solid #333;color:#ddd;border-radius:4px">f
@@ -229,16 +230,16 @@ function drawArm(){
   if(bicep==null||fore==null) return;
 
   const flip = (document.getElementById('armflip') && document.getElementById('armflip').checked) ? -1 : 1;
+  const mir = (document.getElementById('armmirror') && document.getElementById('armmirror').checked) ? -1 : 1;
   const rad=d=>d*Math.PI/180;
   const L1=100, L2=84, L3=44;
   const A1=rad(bicep+OB)*(flip?-1:1);
   const A2=A1+rad(fore+OF-90)*(flip?-1:1);
   const A3=A2+rad(wrist+OW)*(flip?-1:1);
-  const pts=[[0,0],
-             [Math.sin(A1)*L1, -Math.cos(A1)*L1],
-             [Math.sin(A1)*L1+Math.sin(A2)*L2, -Math.cos(A1)*L1-Math.cos(A2)*L2],
-             [Math.sin(A1)*L1+Math.sin(A2)*L2+Math.sin(A3)*L3,
-              -Math.cos(A1)*L1-Math.cos(A2)*L2-Math.cos(A3)*L3]];
+  const x1=Math.sin(A1)*L1*mir, y1=-Math.cos(A1)*L1;
+  const x2=x1+Math.sin(A2)*L2*mir, y2=y1-Math.cos(A2)*L2;
+  const x3=x2+Math.sin(A3)*L3*mir, y3=y2-Math.cos(A3)*L3;
+  const pts=[[0,0],[x1,y1],[x2,y2],[x3,y3]];
 
   // fit the chain to the box, whatever the pose
   const xs=pts.map(p=>p[0]), ys=pts.map(p=>p[1]);
@@ -337,6 +338,7 @@ document.getElementById('setDead').onclick=()=>{
 ['offb','offf','offw'].forEach(id=>{
   const e=document.getElementById(id); if(e) e.oninput=()=>{ if(data){ drawArm(); } };
 });
+['armflip','armmirror'].forEach(id=>{ const e=document.getElementById(id); if(e) e.onchange=()=>{ if(data) drawArm(); }; });
 document.getElementById('armflip').onchange=()=>{ if(data){ SERIES.forEach(drawPanel); drawArm(); } };
 document.getElementById('setThresh').onclick=()=>{
   fetch('/threshold?set=1').then(r=>r.json()).then(j=>{
