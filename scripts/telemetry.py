@@ -30,6 +30,9 @@ from urllib.parse import urlparse, parse_qs
 
 from ugot import ugot
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
+import config as C
+
 ADDR = sys.argv[1] if len(sys.argv) > 1 else "192.168.100.46"
 PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8765
 BUILD_ID = time.strftime("%H%M%S")
@@ -37,7 +40,7 @@ RATE = 10.0
 REFRESH = 15.0
 DEADMAN = 0.6
 JOG_DEADMAN = 0.30   # arm stops quickly; drive keeps the longer one
-DRIVE_MOTORS = {"l": [21, 31], "r": [41, 51]}
+DRIVE_MOTORS = {"l": list(C.DRIVE_L), "r": list(C.DRIVE_R)}
 # Both motors are wired mirrored on this build: forward commands drove the robot
 # backwards and turning was reversed. Values here are the server-side polarity,
 # so a client sending +speed means "that side forward".
@@ -72,8 +75,15 @@ flex = {"targets": None, "tid": 0, "t0": 0.0, "last": {}}   # smooth arm interpo
 hold_req = {"on": False}                     # lock the joints so they stop sagging
 nudge = {}                                   # joint id -> target angle for fine trim
 watch = {}                                   # joint/motor id -> (commanded_at, angle_at_command)
-grab = {"targets": None, "t0": 0.0, "T": 2.0, "joints": (62, 63, 64)}   # synchronised move
-offsets = {"62": 0.0, "63": 0.0, "64": 0.0, "61": 0.0}   # pose calibration per joint
+grab = {"targets": None, "t0": 0.0, "T": 2.0, "joints": tuple(C.LIFT_JOINTS) + (C.J_WRIST,)}   # synchronised move
+CALIB_FILE = os.path.join(HERE, "poses", "calib.json")
+try:
+    with open(CALIB_FILE) as _cf:
+        offsets = {str(k): float(v) for k, v in json.load(_cf).get("offsets", {}).items()}
+except Exception:
+    offsets = {}
+for _j in ("61", "62", "63", "64"):
+    offsets.setdefault(_j, 0.0)
 liftp = {"p": 0.0, "ts": 0.0}                # progress used by /arm
 pose_cache = {"mtime": 0.0, "data": None}
 
@@ -111,7 +121,7 @@ LOW_LINE = "Battery low, thirty percent. Charge me soon."
 # inside GRACE, because that is usually a late packet rather than a real command.
 JOG_ACCEL = 900.0   # default; overridden at runtime by /tune
 TUNE = {"jog_accel": 900.0, "flex_gain": 3.0, "flex_cap": 60.0}   # live smoothing knobs
-JOG_KICK = 10       # below this the servo barely moves, so never send less
+JOG_KICK = C.JOG_KICK
 JOG_MAX = 60
 JOG_FAST = 20       # above this the joint counts as already moving
 GRACE = 0.12        # seconds, measured from the last real change
@@ -338,7 +348,7 @@ def _poller_session():
                 if sent and abs(sent) < JOG_KICK:
                     sent = JOG_KICK if sent > 0 else -JOG_KICK
                 roll_now = rec.get("roll")
-                if int(j) in (21, 51) and roll_now is not None:
+                if int(j) in C.TILT_JOINTS and roll_now is not None:
                     ceiling = roll_guard["max"]
                     growing = abs(roll_now) >= abs(roll_guard["last"])
                     if ceiling is not None and abs(roll_now) >= abs(ceiling) + 1.0 and growing:
@@ -347,15 +357,15 @@ def _poller_session():
                         sent = 0          # hard stop if the capture is missing
                 ang = rec.get("s%d" % j)
                 if ang is not None:
-                    if ang >= 172 and sent > 0:
+                    if ang >= C.SERVO_MAX and sent > 0:
                         sent = 0
-                    elif ang <= -172 and sent < 0:
+                    elif ang <= C.SERVO_MIN and sent < 0:
                         sent = 0
                 if sent and d["sent"] != sent:
                     if j not in watch and rec.get("s%d" % j) is not None:
                         # slow commands get a longer grace: a speed-10 jog moves
                         # well under a degree in a second
-                        win = 2.2 if abs(sent) < 20 else 0.9
+                        win = C.STALL_WINDOW_SLOW if abs(sent) < 20 else C.STALL_WINDOW_FAST
                         watch[j] = (time.time(), rec["s%d" % j], win)
                 fresh = time.time() - d.get("sent_at", 0) > 0.3
                 try:
@@ -379,7 +389,7 @@ def _poller_session():
                 cur = rec.get("s%d" % j)
                 if cur is None:
                     continue
-                if abs(cur - ang0) >= 0.3:
+                if abs(cur - ang0) >= C.STALL_MIN_DEG:
                     watch[j] = (time.time(), cur)   # moving: reset the clock
                 elif time.time() - started > watch[j][2]:
                     try:
@@ -879,7 +889,13 @@ class H(BaseHTTPRequestHandler):
             with lock:
                 offsets[j] = offsets.get(j, 0.0) + float(raw)
                 off = offsets[j]
-            self._send(200, json.dumps({"joint": j, "offset": round(off, 1), "now_reads": 0}).encode())
+                try:
+                    with open(CALIB_FILE, "w") as fh:
+                        json.dump({"offsets": offsets}, fh, indent=2)
+                except Exception as e:
+                    print("calib save failed:", e)
+            self._send(200, json.dumps({"joint": j, "offset": round(off, 1), "now_reads": 0,
+                                        "saved": True}).encode())
         elif u.path == "/calib":
             with lock:
                 self._send(200, json.dumps({"offsets": dict(offsets)}).encode())
@@ -909,7 +925,7 @@ class H(BaseHTTPRequestHandler):
                 s = 28.0
             sign = 1.0 if (q.get("dir") or ["extend"])[0] == "extend" else -1.0
             # bicep and forearm only: the wrist is the vice and must not move
-            speeds = {62: -sign * s, 63: sign * s * 0.6}
+            speeds = {C.J_BICEP: -sign * s, C.J_FOREARM: sign * s * 0.6}
             now_t = time.time()
             with lock:
                 flex["targets"] = None     # take the joint away from the flex controller
