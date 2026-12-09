@@ -62,7 +62,7 @@
   <div class="col" id="right"><div id="graphs"></div>
 <div id="calib" style="margin-top:14px">
     <div class="ptitle">calibration</div>
-    <div class="row"><label class="k"><input type="checkbox" id="armflip"> flip drawing</label></div>
+    <div class="row"><label class="k"><input type="checkbox" id="armflip" checked> flip vertical</label></div>
     <canvas id="armv" style="width:100%;height:150px;display:block;background:#151515;border-radius:6px"></canvas>
     <div style="display:flex;gap:10px;align-items:center;margin-top:6px">
       <canvas id="hud" width="88" height="88" style="background:#151515;border-radius:50%"></canvas>
@@ -216,42 +216,35 @@ function drawArm(){
   const g=k=>s['s'+k];
   const bicep=g(joint('bicep')||62), fore=g(joint('forearm')||63), wrist=g(joint('wrist')||64);
   if(bicep==null||fore==null) return;
+
+  const flip = !(document.getElementById('armflip') && document.getElementById('armflip').checked);
   const rad=d=>d*Math.PI/180;
-  const L1=52, L2=44, L3=22;
-  const ox=W*0.35, oy=H-16;
-  const flip=document.getElementById('armflip') && document.getElementById('armflip').checked ? -1 : 1;
-  let A1=rad(bicep)*flip, p1=[ox+Math.sin(A1)*L1, oy-Math.cos(A1)*L1];
-  let A2=A1+(rad(fore-90)*flip), p2=[p1[0]+Math.sin(A2)*L2, p1[1]-Math.cos(A2)*L2];
-  let A3=A2+(rad(wrist)*flip), p3=[p2[0]+Math.sin(A3)*L3, p2[1]-Math.cos(A3)*L3];
-  x.strokeStyle='#2a2a2a'; x.beginPath(); x.moveTo(0,oy); x.lineTo(W,oy); x.stroke();
-  x.strokeStyle='#4ea1ff'; x.lineWidth=2.4; x.beginPath();
-  x.moveTo(ox,oy); x.lineTo(p1[0],p1[1]); x.lineTo(p2[0],p2[1]); x.stroke();
-  x.strokeStyle='#e35d6a'; x.lineWidth=2.4; x.beginPath(); x.moveTo(p2[0],p2[1]); x.lineTo(p3[0],p3[1]); x.stroke();
+  const L1=100, L2=84, L3=44;
+  const A1=rad(bicep)*(flip?-1:1);
+  const A2=A1+rad(fore-90)*(flip?-1:1);
+  const A3=A2+rad(wrist)*(flip?-1:1);
+  const pts=[[0,0],
+             [Math.sin(A1)*L1, -Math.cos(A1)*L1],
+             [Math.sin(A1)*L1+Math.sin(A2)*L2, -Math.cos(A1)*L1-Math.cos(A2)*L2],
+             [Math.sin(A1)*L1+Math.sin(A2)*L2+Math.sin(A3)*L3,
+              -Math.cos(A1)*L1-Math.cos(A2)*L2-Math.cos(A3)*L3]];
+
+  // fit the chain to the box, whatever the pose
+  const xs=pts.map(p=>p[0]), ys=pts.map(p=>p[1]);
+  const minx=Math.min(...xs), maxx=Math.max(...xs), miny=Math.min(...ys), maxy=Math.max(...ys);
+  const spanx=Math.max(1,maxx-minx), spany=Math.max(1,maxy-miny);
+  const k=Math.min((W-40)/spanx, (H-40)/spany, 1);
+  const ox=20 - minx*k + ((W-40)-spanx*k)/2;
+  const oy=20 - miny*k + ((H-40)-spany*k)/2;
+  const P=pts.map(([px,py])=>[ox+px*k, oy+py*k]);
+
+  x.strokeStyle='#4ea1ff'; x.lineWidth=2.6; x.beginPath();
+  x.moveTo(P[0][0],P[0][1]); x.lineTo(P[1][0],P[1][1]); x.lineTo(P[2][0],P[2][1]); x.stroke();
+  x.strokeStyle='#e35d6a'; x.beginPath(); x.moveTo(P[2][0],P[2][1]); x.lineTo(P[3][0],P[3][1]); x.stroke();
+  [1,2,3].forEach(i=>{ x.fillStyle=i===3?'#e35d6a':'#4ea1ff'; x.beginPath(); x.arc(P[i][0],P[i][1], i===3?5:4,0,7); x.fill(); });
   x.fillStyle='#666'; x.font='10px system-ui';
   x.fillText('bicep '+bicep, 4, 12); x.fillText('forearm '+fore, 4, 24); x.fillText('wrist '+wrist, 4, 36);
 }
-let hudRef=null;   /* heading that counts as 12 o'clock */
-/* drag the drawing to push the arm: vertical = bicep, horizontal = forearm */
-(function(){
-  const c=document.getElementById('armv');
-  let down=false, lx=0, ly=0, timer=null;
-  const send=(j,s)=>{ fetch(`/jog?j=${j}&s=${s}`).catch(()=>{}); };
-  function stop(){ [62,63].forEach(j=>send(j,0)); if(timer){ clearInterval(timer); timer=null; } }
-  c.addEventListener('pointerdown',e=>{ down=true; lx=e.offsetX; ly=e.offsetY; c.setPointerCapture(e.pointerId); });
-  c.addEventListener('pointermove',e=>{
-    if(!down) return;
-    const dx=e.offsetX-lx, dy=e.offsetY-ly;
-    if(Math.abs(dx)<3 && Math.abs(dy)<3) return;
-    lx=e.offsetX; ly=e.offsetY;
-    const sb=Math.max(-40,Math.min(40,-dy*3));   // drag up raises the bicep
-    const sf=Math.max(-40,Math.min(40,-dx*3));   // drag left folds the forearm
-    if(timer) clearInterval(timer);
-    const hold=()=>{ if(sb) send(62,Math.round(sb)); if(sf) send(63,Math.round(sf)); };
-    hold(); timer=setInterval(hold,120);
-    document.getElementById('heard').textContent='drag bicep '+Math.round(sb)+' forearm '+Math.round(sf);
-  });
-  ['pointerup','pointerleave','pointercancel'].forEach(ev=>c.addEventListener(ev,()=>{ down=false; stop(); }));
-})();
 function drawHud(){
   const c=document.getElementById('hud'); if(!c||!data) return;
   const x=c.getContext('2d'); x.clearRect(0,0,88,88);
