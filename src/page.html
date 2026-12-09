@@ -259,6 +259,14 @@ function drawArm(){
     x.strokeStyle=SEG[i][0]; x.beginPath(); x.moveTo(P[i][0],P[i][1]); x.lineTo(P[i+1][0],P[i+1][1]); x.stroke();
   });
   [1,2,3].forEach(i=>{ x.fillStyle=SEG[i-1][0]; x.beginPath(); x.arc(P[i][0],P[i][1], i===3?5:4,0,7); x.fill(); });
+  // segment names drawn on the segments themselves
+  x.font='10px system-ui'; x.textAlign='center';
+  SEG.forEach(([col,name,val], i)=>{
+    const a=P[i], b=P[i+1];
+    const mx=(a[0]+b[0])/2, my=(a[1]+b[1])/2;
+    x.fillStyle=col; x.fillText(name, mx, my-4);
+  });
+  x.textAlign='left';
   // legend
   x.font='10px system-ui';
   SEG.forEach(([col,name,val], i)=>{
