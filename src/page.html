@@ -244,8 +244,10 @@ document.querySelectorAll('.kbtn').forEach(b=>{
   b.onpointerdown=()=>{ startJog(j, sign*speed); b.classList.add('on'); };
   b.onpointerup=b.onpointerleave=()=>{ stopJog(j); b.classList.remove('on'); };
 });
+const NUDSIGN={21:-1,51:1};   // + on the tilt rows means "raise the camera"
 document.querySelectorAll('#nudges button').forEach(b=>b.onclick=()=>{
-  fetch(`/nudge?j=${b.dataset.j}&d=${b.dataset.d}`).catch(()=>{});
+  const j=b.dataset.j, d=+b.dataset.d, s=(NUDSIGN[j]||1)*(d>0?1:-1);
+  fetch(`/nudge?j=${j}&d=${Math.abs(d)*s}`).catch(()=>{});
   document.getElementById('heard').textContent='nudge '+b.dataset.j+' '+b.dataset.d+' deg';
 });
 setInterval(()=>{ const h=document.getElementById('hb'); if(h) h.textContent='js '+new Date().toLocaleTimeString(); },500);
