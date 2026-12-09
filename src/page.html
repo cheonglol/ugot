@@ -217,7 +217,7 @@ function drawArm(){
   const bicep=g(joint('bicep')||62), fore=g(joint('forearm')||63), wrist=g(joint('wrist')||64);
   if(bicep==null||fore==null) return;
 
-  const flip = !(document.getElementById('armflip') && document.getElementById('armflip').checked);
+  const flip = (document.getElementById('armflip') && document.getElementById('armflip').checked) ? -1 : 1;
   const rad=d=>d*Math.PI/180;
   const L1=100, L2=84, L3=44;
   const A1=rad(bicep)*(flip?-1:1);
