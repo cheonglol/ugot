@@ -629,438 +629,195 @@ def poller():
 
 PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>UGOT drive</title>
 <style>
- body{font:13px/1.5 system-ui,sans-serif;background:#111;color:#ddd;margin:0;padding:10px;
-      height:100vh;overflow:hidden;box-sizing:border-box}
+ body{margin:0;padding:10px;background:#111;color:#ddd;font:13px/1.5 system-ui,sans-serif;
+      height:100vh;box-sizing:border-box;overflow:hidden}
  h1{font-size:14px;font-weight:600;margin:0 0 8px}
- .top{display:grid;grid-template-columns:minmax(320px,440px) 210px minmax(300px,1fr);
-      gap:12px;align-items:start;height:calc(100vh - 34px);overflow:hidden}
- .cam{grid-column:1;grid-row:1}
- .pad{grid-column:2;grid-row:1;max-height:calc(100vh - 50px);overflow-y:auto}
- .cam{max-height:calc(100vh - 50px);overflow-y:auto}
- #panels{max-height:calc(100vh - 50px)}
- #stat{grid-column:1 / span 2;grid-row:2}
- #panels{grid-column:3;grid-row:1 / span 2;max-height:80vh;overflow-y:auto}
- @media (max-width:1100px){
-   .top{grid-template-columns:1fr}
-   .cam,.pad,#stat,#panels{grid-column:1;grid-row:auto}
-   #panels{max-height:none}
- }
- .cam{flex:0 0 auto}
- .cam img{width:100%;max-height:34vh;object-fit:contain;border-radius:6px;background:#000;display:block}
- .pad{flex:0 0 200px}
- .keys{display:grid;grid-template-columns:repeat(3,56px);grid-template-rows:repeat(2,56px);gap:6px}
- .keys button{background:#1e1e1e;border:1px solid #333;color:#ddd;border-radius:8px;font-size:18px;cursor:pointer}
- .keys button.on{background:#2a3a4d;border-color:#4ea1ff;color:#fff}
- .keys .sp{visibility:hidden}
- .row{display:flex;gap:14px;flex-wrap:wrap;margin-top:8px;color:#9aa0a6;font-size:12px}
- .row b{color:#ddd}
- .panel{margin-top:12px}
- #panels{max-height:44vh;overflow-y:auto;padding-right:4px}
- #panels::-webkit-scrollbar{width:8px}
- #panels::-webkit-scrollbar-thumb{background:#333;border-radius:4px}
- .ptitle{font-size:12px;color:#888}
+ .k{color:#777;font-weight:400;font-size:11px}
+ .grid{display:grid;grid-template-columns:minmax(320px,430px) 200px minmax(320px,1fr);
+       gap:12px;height:calc(100vh - 40px);align-items:start}
+ .col{max-height:100%;overflow-y:auto}
+ img#cam{width:100%;max-height:34vh;object-fit:contain;background:#000;border-radius:6px;display:block}
+ button{background:#1e1e1e;border:1px solid #333;color:#ddd;border-radius:6px;padding:5px 9px;cursor:pointer;font:inherit}
+ button:hover{border-color:#4ea1ff}
+ .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px}
+ .keys{display:grid;grid-template-columns:repeat(3,54px);gap:5px}
+ .keys button{height:46px;font-size:16px}
  canvas{width:100%;display:block;background:#181818;border-radius:6px}
- .legend{display:flex;gap:16px;overflow-x:auto;white-space:nowrap;font-size:12px;color:#9aa0a6;margin-top:4px;padding-bottom:4px}
- .sw{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:middle}
- kbd{background:#222;border:1px solid #3a3a3a;border-radius:4px;padding:1px 5px;font-size:11px}
+ .ptitle{color:#888;font-size:11px;margin-top:10px}
+ .stat{font-size:12px;color:#9aa0a6}
+ .sw{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
 </style></head><body>
-<h1>UGOT_0638 <span style="color:#777">drive</span> <span id="build" style="color:#555;font-size:11px">build __BUILD__</span></h1>
-<div class="top">
-  <div class="cam"><img id="cam" src="/stream" alt="camera">
-    <div class="row" id="camstat" style="font-size:12px;color:#888">camera: connecting...</div>
-    <div class="row" style="margin-top:6px">
-      <input id="saytext" class="chip" style="flex:1;min-width:110px;text-align:left" placeholder="type something for it to say">
-      <select id="voice" class="chip"><option value="0">female</option><option value="1">male</option></select>
-      <button class="chip" id="saybtn">say</button>
+<h1>UGOT_0638 <span class="k">build __BUILD__</span> <span class="k" id="hb">js --</span></h1>
+<div class="grid">
+  <!-- left: camera + speech -->
+  <div class="col">
+    <img id="cam" src="/stream" alt="camera" onerror="this.dataset.dead=1;this.src='/snap.jpg?'+Date.now()">
+    <div class="row"><span class="k" id="camstat">camera: ...</span></div>
+    <div class="row"><span class="stat" id="stat">waiting...</span></div>
+    <div class="row">
+      <input id="say" placeholder="type what it should say" style="flex:1;min-width:100px;background:#1e1e1e;border:1px solid #333;color:#ddd;border-radius:6px;padding:5px">
+      <button id="saybtn">say</button>
     </div>
     <div class="row">
-      <button class="chip" id="listenbtn">listen</button>
-      <button class="chip" id="battbtn">battery</button>
-      <label style="color:#888;font-size:12px;align-self:center"><input type="checkbox" id="miclive"> mic live</label>
-      <label style="color:#888;font-size:12px;align-self:center">vol <input id="vol" type="range" min="0" max="100" value="60" style="width:66px;vertical-align:middle"></label>
-      <span id="heard" style="font-size:12px;color:#9aa0a6;align-self:center">mic muted</span>
+      <button id="battbtn">battery</button>
+      <button id="listenbtn">listen</button>
+      <span class="k" id="heard">mic muted</span>
     </div>
   </div>
-  <div class="pad">
+  <!-- middle: controls -->
+  <div class="col">
     <div class="keys">
-      <span class="sp"></span><button data-k="up">&#9650;</button><span class="sp"></span>
+      <span></span><button data-k="up">&#9650;</button><span></span>
       <button data-k="left">&#9664;</button><button data-k="down">&#9660;</button><button data-k="right">&#9654;</button>
     </div>
-    <div class="row" style="margin-top:10px">
-      <label>speed <input id="spd" type="range" min="10" max="90" value="45" style="width:100%"></label>
+    <div class="row"><span class="k">speed</span><input id="spd" type="range" min="10" max="90" value="45" style="flex:1"></div>
+    <div class="row">
+      <button id="neutral">neutral</button><button id="pickup">pickup</button>
     </div>
     <div class="row">
-      <label><input type="checkbox" id="flipud"> invert up/down</label>
-      <label><input type="checkbox" id="swap"> swap L/R</label>
+      <button id="extended">extended</button><button id="hold">hold</button><button id="quiet">quiet</button>
     </div>
-    <div class="row">
-      <button class="chip" id="armUp" title="raise whole arm">arm &uarr;</button>
-      <button class="chip" id="armDn" title="lower whole arm">arm &darr;</button>
-      <button class="chip" id="pickupBtn" title="drive the arm to the pickup pose" style="border-color:#4ea1ff;color:#cfe6ff">pickup</button>
-    </div>
-    <div class="row">
-      <button class="chip" id="t21">21</button>
-      <button class="chip" id="t31">31</button>
-      <button class="chip" id="t41">41</button>
-      <button class="chip" id="t51">51</button>
-      <span style="color:#666;align-self:center">spin 1 s</span>
-    </div>
-    <div class="row"><span><kbd>arrows</kbd> or WASD. Release to stop.</span></div>
-    <div id="acts"></div>
+    <div class="ptitle">nudge 5&deg;</div>
+    <div id="nudges"></div>
+    <div class="ptitle">keys</div>
+    <div class="k">arrows drive &middot; w/s flex &middot; a/d bicep &middot; q/e neck<br>
+      [ ] tilt &middot; space/ctrl vice &middot; n neutral</div>
   </div>
-<div class="row" id="stat">waiting...</div>
-<div id="panels"></div>
+  <!-- right: graphs -->
+  <div class="col" id="graphs"></div>
 </div>
 <script>
-const PANELS=[
- {id:'att', title:'attitude', lo:-30, hi:30, pick:k=>['pitch','roll','yaw'].includes(k)},
- {id:'mot', title:'motor speed', lo:-140, hi:140, pick:k=>k[0]==='m'},
- {id:'srv', title:'servo angles', lo:-180, hi:180, pick:k=>k[0]==='s'}
-];
-const COLORS=["#4ea1ff","#ff9f40","#43d17a","#e35d6a","#b07cff","#22d3ee"];
-let data=null, held={}, l=0, r=0;
-document.addEventListener('DOMContentLoaded',()=>{
-  const u=document.getElementById('flipud'), s=document.getElementById('swap');
-  u.checked = localStorage.getItem('ugot.flipud')==='1';
-  s.checked = localStorage.getItem('ugot.swap')==='1';
-  u.onchange = s.onchange = apply;
-});
-function last(){ return data && data.samples.length ? data.samples[data.samples.length-1] : null; }
-function keys(){ const x=last(); return x? Object.keys(x).filter(k=>k!=='t'&&k!=='cmd') : []; }
-function send(){
-  fetch(`/drive?l=${Math.round(l)}&r=${Math.round(r)}`).catch(()=>{});
-}
-// the server stops the motors after 0.6 s without a command, so hold keys send a heartbeat
-setInterval(()=>{ if(Object.values(held).some(Boolean)) send(); }, 200);
-function apply(){
+const PORT=location.port||8765;
+let held={}, l=0, r=0, polls=0, data=null;
+
+function send(cmd){ fetch('/'+cmd).catch(()=>{}); }
+function sendDrive(){
   const base=+document.getElementById('spd').value;
-  const swap=document.getElementById('swap');
-  localStorage.setItem('ugot.swap', swap.checked?'1':'0');
-  // The two motors are mounted mirrored: the same command spins the chassis.
-  // Measured: L+R+ gave -15.6 deg yaw, L+R- gave -2.1. So straight travel needs
-  // opposite signs, and a spin needs matching signs.
-  let up=held.up, down=held.down;
-  const ud=document.getElementById('flipud').checked;
-  localStorage.setItem('ugot.flipud', ud?'1':'0');
-  if(ud){ const t=up; up=down; down=t; }
-  // Measured: the two motor groups are axles, not sides.
-  // Opposite signs translate, matching signs spin in place.
-  //   L+R+ -> translate   L+R- -> translate (clean)   L-R- -> spin
   let L=0,R=0;
-  if(up){L+=base;R-=base}
-  if(down){L-=base;R+=base}
+  if(held.up){L+=base;R-=base}
+  if(held.down){L-=base;R+=base}
   if(held.left){L-=base;R-=base}
   if(held.right){L+=base;R+=base}
-  if(swap.checked){ const t=L; L=R; R=t; }
-  l=Math.max(-140,Math.min(140,L));
-  r=Math.max(-140,Math.min(140,R));
-  document.querySelectorAll('.keys button').forEach(b=>{
-    const k=b.dataset.k; b.classList.toggle('on',!!held[k]);
-  });
-  send();
+  l=L; r=R;
+  fetch(`/drive?l=${L}&r=${R}`).catch(()=>{});
 }
-function setKey(k,v){ if(held[k]===v) return; held[k]=v; apply(); }
+const KEYMAP={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right'};
 document.addEventListener('keydown',e=>{
-  const m={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right'}[e.key];
-  if(m){ e.preventDefault(); setKey(m,true); }
+  const tag=(e.target.tagName||'').toUpperCase();
+  if(tag==='INPUT'||tag==='SELECT'||tag==='TEXTAREA') return;
+  const m=KEYMAP[e.key];
+  if(m){ e.preventDefault(); if(!held[m]){ held[m]=true; sendDrive(); } return; }
+  const k=e.key.toLowerCase();
+  if(k==='w'){ send('flex?to=pickup'); }
+  else if(k==='s'){ send('flex?to=extended'); }
+  else if(k==='n'){ send('neutral'); }
+  else if(k===' '){ e.preventDefault(); send('clamp?state=close'); }
+  else if(k==='control'){ send('clamp?state=open'); }
+  else if(k==='['){ tilt(1); } else if(k===']'){ tilt(-1); }
+  else if(k==='a'){ jog(62,10); } else if(k==='d'){ jog(62,-10); }
+  else if(k==='q'){ jog(61,10); } else if(k==='e'){ jog(61,-10); }
 });
 document.addEventListener('keyup',e=>{
-  const m={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right'}[e.key];
-  if(m){ e.preventDefault(); setKey(m,false); }
+  const m=KEYMAP[e.key];
+  if(m){ held[m]=false; sendDrive(); }
 });
+function jog(j,s){ fetch(`/jog?j=${j}&s=${s}`).catch(()=>{});
+  setTimeout(()=>fetch(`/jog?j=${j}&s=0`).catch(()=>{}),250); }
+function tilt(sign){ fetch(`/jog?j=21&s=${sign*8}`).catch(()=>{});
+  fetch(`/jog?j=51&s=${-sign*8}`).catch(()=>{});
+  setTimeout(()=>{ fetch('/jog?j=21&s=0').catch(()=>{}); fetch('/jog?j=51&s=0').catch(()=>{}); },250); }
 document.querySelectorAll('.keys button').forEach(b=>{
-  b.addEventListener('pointerdown',()=>setKey(b.dataset.k,true));
-  b.addEventListener('pointerup',()=>setKey(b.dataset.k,false));
-  b.addEventListener('pointerleave',()=>setKey(b.dataset.k,false));
+  const k=b.dataset.k;
+  b.onpointerdown=()=>{ held[k]=true; sendDrive(); };
+  b.onpointerup=b.onpointerleave=()=>{ held[k]=false; sendDrive(); };
 });
-window.addEventListener('blur',()=>{held={};apply();});
-function pulse(m){
-  const base=+document.getElementById('spd').value;
-  fetch(`/spin?m=${m}&s=${base}&ms=1000`).catch(()=>{});
-}
-const ARM_ALL=[61,62,63,64];
-function armAll(dir,on){
-  const spd=+document.getElementById('spd').value;
-  ARM_ALL.forEach(id=>setJog(id,on,dir*Math.min(22,spd)));
-}
-/* one click, one bounded move - no key holding, no runaway */
-const ACTIONS=[
-  ['neutral','/neutral'], ['pickup','/flex?to=pickup'], ['extended','/flex?to=extended'],
-  ['hold','/hold'], ['quiet','/quiet']
-];
-const NUDGE={61:'neck',62:'bicep',63:'forearm',64:'wrist',21:'tilt L',51:'tilt R'};
-function buildActs(){
-  const h=document.getElementById('acts');
-  if(!h) return;
-  h.innerHTML='<div class="ptitle" style="margin-top:10px">actions</div>'+
-    '<div class="row">'+ACTIONS.map(([n,u])=>`<button class="chip act" data-url="${u}">${n}</button>`).join('')+'</div>'+
-    '<div class="ptitle" style="margin-top:8px">nudge 5&deg;</div>'+
-    Object.entries(NUDGE).map(([id,name])=>
-      `<div class="row" style="margin-top:2px"><span style="min-width:58px;color:#bbb">${name}</span>
-        <button class="chip nud" data-j="${id}" data-d="-5">-</button>
-        <button class="chip nud" data-j="${id}" data-d="5">+</button></div>`).join('');
-  h.querySelectorAll('.act').forEach(b=>b.onclick=()=>{
-    fetch(b.dataset.url).catch(()=>{});
-    document.getElementById('heard').textContent=b.textContent;
-  });
-  h.querySelectorAll('.nud').forEach(b=>b.onclick=()=>{
-    fetch(`/nudge?j=${b.dataset.j}&d=${b.dataset.d}`).catch(()=>{});
-    document.getElementById('heard').textContent='nudge s'+b.dataset.j+' '+b.dataset.d+'\u00b0';
-  });
-}
-buildActs();
-document.getElementById('pickupBtn').onclick=()=>{
-  fetch('/flex?to=pickup').catch(()=>{});
-  document.getElementById('heard').textContent='arm -> pickup';
+document.getElementById('saybtn').onclick=()=>{
+  const el=document.getElementById('say'), v=el.value.trim();
+  if(!v) return;
+  fetch('/say?text='+encodeURIComponent(v)).catch(()=>{});
+  el.value=''; el.blur();
 };
-['armUp','armDn'].forEach((id,i)=>{
-  const el=document.getElementById(id);
-  el.addEventListener('pointerdown',()=>armAll(i===0?1:-1,true));
-  el.addEventListener('pointerup',()=>armAll(1,false));
-  el.addEventListener('pointerleave',()=>armAll(1,false));
+document.getElementById('say').addEventListener('keydown',e=>{
+  if(e.key==='Enter'){ e.preventDefault(); document.getElementById('saybtn').click(); }
 });
-document.getElementById('t21').onclick=()=>pulse(21);
-document.getElementById('t31').onclick=()=>pulse(31);
-document.getElementById('t41').onclick=()=>pulse(41);
-document.getElementById('t51').onclick=()=>pulse(51);
+document.getElementById('battbtn').onclick=()=>fetch('/battery').then(r=>r.json()).then(j=>{
+  document.getElementById('heard').textContent='battery '+j.level+'%'+(j.charging?' charging':'');
+}).catch(()=>{});
+document.getElementById('listenbtn').onclick=()=>{ fetch('/listen').catch(()=>{});
+  document.getElementById('heard').textContent='listening...'; };
+['neutral','pickup','extended','hold','quiet'].forEach(id=>{
+  document.getElementById(id).onclick=()=>{
+    if(id==='neutral') send('neutral');
+    else if(id==='hold') send('hold');
+    else if(id==='quiet') send('quiet');
+    else send('flex?to='+id);
+    document.getElementById('heard').textContent=id;
+  };
+});
+const NUDGE={21:'tilt L',51:'tilt R',61:'neck',62:'bicep',63:'forearm',64:'wrist'};
+document.getElementById('nudges').innerHTML=Object.entries(NUDGE).map(([id,name])=>
+  `<div class="row"><span class="k" style="min-width:56px">${name}</span>
+   <button data-j="${id}" data-d="-5">-</button><button data-j="${id}" data-d="5">+</button></div>`).join('');
+document.querySelectorAll('#nudges button').forEach(b=>b.onclick=()=>{
+  fetch(`/nudge?j=${b.dataset.j}&d=${b.dataset.d}`).catch(()=>{});
+  document.getElementById('heard').textContent='nudge '+b.dataset.j+' '+b.dataset.d+' deg';
+});
+setInterval(()=>{ const h=document.getElementById('hb'); if(h) h.textContent='js '+new Date().toLocaleTimeString(); },500);
+
+const SERIES=[
+  {id:'att', title:'attitude', lo:-40, hi:40, pick:k=>['pitch','roll','yaw'].includes(k)},
+  {id:'mot', title:'motors',  lo:-140, hi:140, pick:k=>k[0]==='m'},
+  {id:'srv', title:'servos',  lo:-180, hi:180, pick:k=>k[0]==='s'}
+];
+const COL=["#4ea1ff","#ff9f40","#43d17a","#e35d6a","#b07cff","#22d3ee"];
+function last(){ return data && data.samples.length ? data.samples[data.samples.length-1] : null; }
+function keys(){ const l=last(); return l? Object.keys(l).filter(k=>k!=='t'&&k!=='cmd') : []; }
 function drawPanel(p){
-  const ks=keys().filter(p.pick); const box=document.getElementById('box-'+p.id);
+  const ks=keys().filter(p.pick);
+  let box=document.getElementById('box-'+p.id);
   if(!ks.length){ if(box) box.remove(); return; }
-  let el=box;
-  if(!el){
-    el=document.createElement('div'); el.className='panel'; el.id='box-'+p.id;
-    el.innerHTML='<div class="ptitle">'+p.title+'</div><canvas id="cv-'+p.id+'"></canvas><div class="legend" id="lg-'+p.id+'"></div>';
-    document.getElementById('panels').appendChild(el);
+  if(!box){
+    box=document.createElement('div'); box.id='box-'+p.id;
+    box.innerHTML=`<div class="ptitle">${p.title}</div><canvas id="cv-${p.id}"></canvas><div class="k" id="lg-${p.id}"></div>`;
+    document.getElementById('graphs').appendChild(box);
   }
-  const c=document.getElementById('cv-'+p.id);
-  const h=130; c.style.height=h+'px'; c.width=c.clientWidth*devicePixelRatio; c.height=h*devicePixelRatio;
+  const c=document.getElementById('cv-'+p.id), h=120;
+  c.style.height=h+'px'; c.width=c.clientWidth*devicePixelRatio; c.height=h*devicePixelRatio;
   const x=c.getContext('2d'); x.scale(devicePixelRatio,devicePixelRatio);
-  const W=c.clientWidth,H=h,d=data.samples,n=d.length;
-  const t0=d[0].t,t1=d[n-1].t,span=Math.max(1e-3,t1-t0);
-  x.clearRect(0,0,W,H);
+  const W=c.clientWidth, d=data.samples, n=d.length;
+  const t0=d[0].t, t1=d[n-1].t, span=Math.max(0.01,t1-t0);
+  x.clearRect(0,0,W,h);
   x.strokeStyle='#262626';
-  for(let i=0;i<=4;i++){const y=6+(H-16)*i/4;x.beginPath();x.moveTo(0,y);x.lineTo(W,y);x.stroke();}
-  const Y=v=>6+(H-16)*(1-(v-p.lo)/(p.hi-p.lo));
-  ks.forEach((k,idx)=>{
-    x.strokeStyle=COLORS[idx%COLORS.length];x.lineWidth=1.6;
-    if(k==='yaw')x.setLineDash([3,3]);
-    x.beginPath();let f=true;
-    d.forEach(s=>{const v=s[k];if(v==null)return;const px=(s.t-t0)/span*W,py=Y(v);
-      if(f){x.moveTo(px,py);f=false}else x.lineTo(px,py);});
-    x.stroke();x.setLineDash([]);
+  for(let i=0;i<=4;i++){ const y=6+(h-16)*i/4; x.beginPath(); x.moveTo(0,y); x.lineTo(W,y); x.stroke(); }
+  const Y=v=>6+(h-16)*(1-(v-p.lo)/(p.hi-p.lo));
+  ks.forEach((k,i)=>{
+    x.strokeStyle=COL[i%COL.length]; x.lineWidth=1.6; x.beginPath(); let f=true;
+    d.forEach(s=>{ const v=s[k]; if(v==null) return; const px=(s.t-t0)/span*W, py=Y(v);
+      if(f){x.moveTo(px,py);f=false} else x.lineTo(px,py); });
+    x.stroke();
   });
   const lt=last();
-  document.getElementById('lg-'+p.id).innerHTML=ks.map((k,idx)=>
-    `<span><span class="sw" style="background:${COLORS[idx%COLORS.length]}"></span>${k} <b>${lt[k]??'—'}</b></span>`).join('');
+  document.getElementById('lg-'+p.id).innerHTML=ks.map((k,i)=>
+    `<span class="sw" style="background:${COL[i%COL.length]}"></span>${k} <b style="color:#ddd">${lt[k]}</b>`).join(' &nbsp; ');
 }
-let camLast=null, camTicks=0, camDead=false, snapTimer=null;
-function startSnapshot(){
-  if(snapTimer) return;
-  camDead=true;
-  snapTimer=setInterval(()=>{
-    document.getElementById('cam').src='/snap.jpg?t='+Date.now();
-  },180);
-}
-document.getElementById('cam').addEventListener('error',()=>{ startSnapshot(); });
-function camHealth(j){
-  const el=document.getElementById('camstat');
-  if(camDead){ el.textContent='camera: snapshot mode (MJPEG failed)'; return; }
-  if(j.cam_t===undefined){ el.textContent='camera: no frames from robot'; return; }
-  if(camLast===null || j.cam_t!==camLast){ camTicks++; camLast=j.cam_t; el.textContent='camera: live ('+Math.max(1,camTicks)+' updates)'; }
-}
-document.getElementById('saybtn').onclick=()=>{
-  const el=document.getElementById('saytext'), text=el.value.trim();
-  if(!text) return;
-  fetch(`/say?text=${encodeURIComponent(text)}&voice=${document.getElementById('voice').value}`).catch(()=>{});
-  el.value='';
-  el.blur();   // otherwise the input keeps focus and every key is swallowed
-};
-document.getElementById('saytext').addEventListener('keydown',e=>{
-  if(e.key==='Enter'){ e.preventDefault(); e.stopPropagation(); document.getElementById('saybtn').click(); }
-});
-document.getElementById('listenbtn').onclick=()=>{
-  fetch('/listen').catch(()=>{});
-  document.getElementById('heard').textContent='listening...';
-};
-document.getElementById('battbtn').onclick=()=>{
-  fetch('/battery').then(r=>r.json()).then(j=>{
-    document.getElementById('heard').textContent='battery: '+j.level+'%'+(j.charging?' charging':'');
-  }).catch(()=>{});
-};
-document.getElementById('miclive').onchange=e=>{
-  fetch('/listen?mode='+(e.target.checked?'on':'off')).catch(()=>{});
-  document.getElementById('heard').textContent = e.target.checked ? 'mic live (driving pauses while it listens)' : 'mic muted';
-  localStorage.setItem('ugot.miclive', e.target.checked?'1':'0');
-};
-document.getElementById('miclive').checked = localStorage.getItem('ugot.miclive')==='1';
-document.querySelector('.cam').addEventListener('pointerdown',()=>document.activeElement.blur());
-document.querySelector('.pad').addEventListener('pointerdown',()=>document.activeElement.blur());
-document.getElementById('vol').onchange=e=>{
-  fetch(`/volume?v=${e.target.value}`).catch(()=>{});
-};
-const statEl=()=>document.getElementById('stat');
 function load(){
-  fetch('/data', {cache:'no-store'})
-    .then(r=>{ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
-    .then(j=>{
-      try {
-        camHealth(j);
-        data=j;
-        const lt=last();
-        if(!lt){ statEl().innerHTML='<span style="color:var(--warning)">server up, no samples yet - is the robot on Wi-Fi?</span>'; return; }
-        PANELS.forEach(drawPanel);
-        statEl().innerHTML =
-          `pitch <b>${lt.pitch}</b> roll <b>${lt.roll}</b> yaw <b>${lt.yaw}</b> `+
-          `cmd <b>${l}/${r}</b> `+
-          (lt.batt!=null?`battery <b>${lt.batt}%${lt.chg?' ⚡':''}</b> `:'')+
-          (lt.d11!==undefined?`distance <b>${lt.d11} cm</b>`:'');
-      } catch(e){ statEl().innerHTML='<span style="color:var(--destructive)">page error: '+e.message+'</span>'; }
-    })
-    .catch(e=>{
-      statEl().innerHTML='<span style="color:var(--destructive)">server unreachable on /data: '+e.message+' - start it with ./serve.sh -d</span>';
-    });
+  polls++;
+  statEl().textContent='poll '+polls+' ...';
+  fetch('/data',{cache:'no-store'}).then(r=>{ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
+  .then(j=>{
+    data=j; const lt=last();
+    if(!lt){ statEl().textContent='poly '+polls+': server up, no samples - robot on Wi-Fi?'; return; }
+    SERIES.forEach(drawPanel);
+    statEl().innerHTML='<span style="color:#555">poll '+polls+' n='+j.samples.length+'</span> '+
+      `pitch ${lt.pitch} roll ${lt.roll} yaw ${lt.yaw} `+(lt.batt!=null?`batt ${lt.batt}%`:'');
+    document.getElementById('camstat').textContent='camera '+(j.cam_t?'live':'none');
+  })
+  .catch(e=>{ statEl().textContent='fetch failed: '+e.message+' - is ./serve.sh up?'; });
 }
-/* ---- bindings: a key can drive several servos at once ---- */
-const DEF=[
-  {flex:'pickup',   key:'w', dir: 1, speed:20},
-  {flex:'extended', key:'s', dir:-1, speed:20},
-  {tilt:[21,51], key:'[', dir: 1, speed:8},
-  {tilt:[21,51], key:']', dir:-1, speed:8},
-  {ids:[62],    key:'a', dir: 1, speed:10},
-  {ids:[62],    key:'d', dir:-1, speed:10},
-  {ids:[61],    key:'q', dir: 1, speed:10},
-  {ids:[61],    key:'e', dir:-1, speed:10},
-  {clamp:'close', key:' ', dir: 1, speed:20},
-  {clamp:'open',  key:'Control', dir:-1, speed:20},
-  {ids:[],      key:'n', dir: 1, speed:30, home:true}
-];
-let bind=JSON.parse(localStorage.getItem('ugot.bindB')||'null')||DEF.slice();
-// add any new default whose key is not already bound, so saved layouts gain it
-DEF.forEach(d=>{ if(!bind.some(b=>b.key===d.key)) bind.push(d); });
-let listening=null, jogHeld={};
-function saveBind(){ localStorage.setItem('ugot.bindB',JSON.stringify(bind)); }
-function keyName(k){ return k===' '?'space':(k==='Control'?'ctrl':k); }
-document.querySelector('.pad').insertAdjacentHTML('beforeend','<div id="bind"></div>');
-function buildBind(){
-  const host=document.getElementById('bind');
-  const map=[['\u2191 \u2193 \u2190 \u2192','drive (forward / back / turn)']];
-  bind.forEach(b=>{
-    const what = b.home ? 'neutral pose'
-               : b.flex ? ('arm flex to ' + b.flex)
-               : b.tilt ? 'camera tilt  (s21+s51)'
-               : b.clamp ? ('vice '+b.clamp)
-               : b.motors ? ('motors '+b.motors.join('+'))
-               : ('servo '+b.ids.join('+'));
-    map.push([keyName(b.key||'-'), what]);
-  });
-  host.innerHTML='<div class="ptitle" style="margin-top:12px">keymap</div>'
-    + map.map(([k,v])=>`<div class="row" style="margin-top:2px"><span style="min-width:70px;color:#ddd">${k}</span><span style="color:#777">${v}</span></div>`).join('')
-    + '<div class="ptitle" style="margin-top:12px">bindings <span style="color:#555">(click a key to rebind)</span></div>';
-  bind.forEach((b,i)=>{
-    const label = b.home ? 'home'
-                 : b.tilt ? 'tilt ↑↓'
-                 : b.clamp ? ('clamp '+b.clamp)
-                 : b.motors ? ('m'+b.motors.join('+'))
-                 : ('s'+b.ids.join('+'));
-    const row=document.createElement('div');
-    row.className='row'; row.style.marginTop='4px'; row.style.alignItems='center';
-    row.innerHTML=`<span style="min-width:46px">${label}</span>
-      <button class="chip kb" data-i="${i}" style="min-width:58px">${listening===i?'press a key':keyName(b.key)}</button>
-      <button class="chip dir" data-i="${i}" style="min-width:26px">${b.dir>0?'+':'−'}</button>
-      <input class="spd2" data-i="${i}" type="range" min="10" max="60" value="${b.speed}" style="width:52px">
-      <button class="chip del" data-i="${i}" style="min-width:24px">×</button>`;
-    host.appendChild(row);
-  });
-  const add=document.createElement('div');
-  add.className='row'; add.style.marginTop='6px';
-  add.innerHTML='<span style="color:#666">ids</span><input id="newid" class="chip" style="width:74px;text-align:center" placeholder="62+63"><button class="chip" id="addbtn">+</button>';
-  host.appendChild(add);
-  host.querySelectorAll('.kb').forEach(el=>el.onclick=()=>{listening=+el.dataset.i;buildBind();});
-  host.querySelectorAll('.dir').forEach(el=>el.onclick=()=>{bind[+el.dataset.i].dir*=-1;saveBind();buildBind();});
-  host.querySelectorAll('.spd2').forEach(el=>el.oninput=()=>{bind[+el.dataset.i].speed=+el.value;saveBind();});
-  host.querySelectorAll('.del').forEach(el=>el.onclick=()=>{bind.splice(+el.dataset.i,1);saveBind();buildBind();});
-  document.getElementById('addbtn').onclick=()=>{
-    const v=document.getElementById('newid').value.split('+').map(Number).filter(n=>n);
-    if(v.length){ bind.push({ids:v,key:'',dir:1,speed:30}); saveBind(); buildBind(); }
-  };
-}
-const pressed=new Set();
-function sendJog(id,speed){
-  jogHeld[id]=speed;
-  fetch(`/jog?j=${id}&s=${speed}`).catch(()=>{});
-}
-/* One command per joint: several held keys are summed, never sent in turn.
-   Pressing q and e together therefore stands still instead of alternating. */
-function recompute(){
-  const net={};
-  bind.forEach(b=>{
-    if(!b.key || !pressed.has(b.key)) return;
-    if(b.home||b.clamp||b.flex||b.tilt||b.motors) return;
-    (b.ids||[]).forEach(id=>{ net[id]=(net[id]||0)+b.dir*b.speed; });
-  });
-  Object.keys(net).forEach(id=>sendJog(id, net[id]));
-  Object.keys(jogHeld).forEach(id=>{ if(!(id in net)) sendJog(id,0); });
-}
-const motorHeld={};
-const TILT=[21,51];
-let tiltTimer=null;
-function tiltRun(speed){
-  if(tiltTimer){ clearInterval(tiltTimer); tiltTimer=null; }
-  const send=()=>{ TILT.forEach((j,i)=>fetch(`/jog?j=${j}&s=${i?-speed:speed}`).catch(()=>{})); };
-  if(!speed){ TILT.forEach(j=>fetch(`/jog?j=${j}&s=0`).catch(()=>{})); return; }
-  let n=0; send();
-  tiltTimer=setInterval(()=>{ send(); if(++n>=2){ clearInterval(tiltTimer); tiltTimer=null;
-    TILT.forEach(j=>fetch(`/jog?j=${j}&s=0`).catch(()=>{})); } },150);
-}
-function setMotorLogin(m,speed){
-  motorHeld[m]=speed;
-  fetch(`/spin?m=${m}&s=${speed}&ms=${speed?600:1}`).catch(()=>{});
-}
-document.addEventListener('keydown',e=>{
-  const tag=(e.target.tagName||'').toUpperCase();
-  if(tag==='INPUT'||tag==='SELECT'||tag==='TEXTAREA') return;
-  if(listening!==null){ e.preventDefault(); bind[listening].key=e.key; listening=null; saveBind(); buildBind(); return; }
-  const once=[];
-  bind.forEach(b=>{
-    if(b.key && b.key===e.key){
-      e.preventDefault();
-      if(b.home||b.clamp||b.flex||b.tilt||b.motors) once.push(b);
-      else pressed.add(e.key);
-    }
-  });
-  once.forEach(b=>{
-    if(b.home) fetch('/neutral').catch(()=>{});
-    if(b.clamp) fetch(`/clamp?state=${b.clamp}`).catch(()=>{});
-    if(b.flex) fetch(`/flex?to=${b.flex}`).catch(()=>{});
-    if(b.tilt) tiltRun(b.dir*b.speed);
-    if(b.motors) b.motors.forEach(m=>setMotorLogin(m,b.dir*b.speed));
-  });
-  if(!once.length) recompute(); else recompute();
-});
-document.addEventListener('keyup',e=>{
-  const tag=(e.target.tagName||'').toUpperCase();
-  if(tag==='INPUT'||tag==='SELECT'||tag==='TEXTAREA') return;
-  pressed.delete(e.key);
-  recompute();
-});
-window.addEventListener('blur',()=>{ pressed.clear(); recompute(); });
-setInterval(()=>{
-  Object.keys(jogHeld).forEach(id=>{
-    if(jogHeld[id]) fetch(`/jog?j=${id}&s=${jogHeld[id]}`).catch(()=>{});
-  });
-  Object.keys(motorHeld).forEach(m=>{
-    if(motorHeld[m]) fetch(`/spin?m=${m}&s=${motorHeld[m]}&ms=600`).catch(()=>{});
-  });
-},150);
-buildBind();
-function loadAudio(){
-  fetch('/audio',{cache:'no-store'}).then(r=>r.json()).then(j=>{
-    if(j.heard && j.heard.text) document.getElementById('heard').textContent='heard: '+j.heard.text;
-  }).catch(()=>{});
-}
-setInterval(load,500); setInterval(loadAudio,1500); load(); loadAudio();
-</script></body></html>"""
-
+function statEl(){ return document.getElementById('stat'); }
+setInterval(load,500); load();
+</script></body></html>
+"""
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
