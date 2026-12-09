@@ -272,11 +272,17 @@ def _poller_session():
                 if abs(L) < 0.5 and abs(vl) < 1.0: vl = 0.0
                 if abs(R) < 0.5 and abs(vr) < 1.0: vr = 0.0
                 drive["v"] = (vl, vr)
+                send_l = int(vl * DRIVE_INVERT["l"])
+                send_r = int(vr * DRIVE_INVERT["r"])
+                prev = drive.get("sent", (None, None))
                 try:
-                    for m in DRIVE_MOTORS["l"]:
-                        bot.turn_motor_speed(m, int(vl * DRIVE_INVERT["l"]))
-                    for m in DRIVE_MOTORS["r"]:
-                        bot.turn_motor_speed(m, int(vr * DRIVE_INVERT["r"]))
+                    if abs(send_l - (prev[0] or 0)) >= 1 or (send_l == 0) != (prev[0] == 0):
+                        for m in DRIVE_MOTORS["l"]:
+                            bot.turn_motor_speed(m, send_l)
+                    if abs(send_r - (prev[1] or 0)) >= 1 or (send_r == 0) != (prev[1] == 0):
+                        for m in DRIVE_MOTORS["r"]:
+                            bot.turn_motor_speed(m, send_r)
+                    drive["sent"] = (send_l, send_r)
                 except Exception:
                     pass
                 drive["applied"] = want
@@ -322,11 +328,13 @@ def _poller_session():
                         sent = 0
                     elif ang <= -172 and sent < 0:
                         sent = 0
+                fresh = time.time() - d.get("sent_at", 0) > 0.3
                 try:
-                    bot.turn_servo_speed(int(j), sent)
-                    if sent == 0 and d["sent"] != 0:
-                        # limp, not locked: a locked servo hums against gravity
-                        bot.stop_servo(int(j), lock=False)
+                    if sent != d["sent"] or fresh:
+                        bot.turn_servo_speed(int(j), sent)
+                        d["sent_at"] = time.time()
+                        if sent == 0 and d["sent"] != 0:
+                            bot.stop_servo(int(j), lock=False)
                 except Exception:
                     pass
                 d["ts"] = d["ts"]
