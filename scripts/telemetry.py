@@ -560,6 +560,7 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>UGOT drive</ti
     <div class="row">
       <button class="chip" id="armUp" title="raise whole arm">arm &uarr;</button>
       <button class="chip" id="armDn" title="lower whole arm">arm &darr;</button>
+      <button class="chip" id="pickupBtn" title="drive the arm to the pickup pose" style="border-color:#4ea1ff;color:#cfe6ff">pickup</button>
     </div>
     <div class="row">
       <button class="chip" id="t21">21</button>
@@ -645,6 +646,10 @@ function armAll(dir,on){
   const spd=+document.getElementById('spd').value;
   ARM_ALL.forEach(id=>setJog(id,on,dir*Math.min(22,spd)));
 }
+document.getElementById('pickupBtn').onclick=()=>{
+  fetch('/flex?to=pickup').catch(()=>{});
+  document.getElementById('heard').textContent='arm -> pickup';
+};
 ['armUp','armDn'].forEach((id,i)=>{
   const el=document.getElementById(id);
   el.addEventListener('pointerdown',()=>armAll(i===0?1:-1,true));
