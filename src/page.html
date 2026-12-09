@@ -33,6 +33,7 @@
       <button id="saybtn">say</button>
     </div>
     <div class="row"><span class="k">vol</span><input id="vol" type="range" min="0" max="100" value="60" style="flex:1"></div>
+    <div class="row"><span class="k" id="vicetxt" style="font-size:12px">vice --</span></div>
     <div class="row">
       <button id="battbtn">battery</button>
       <button id="listenbtn">listen</button>
@@ -62,7 +63,13 @@
   <div class="col" id="right"><div id="graphs"></div>
 <div id="calib" style="margin-top:14px">
     <div class="ptitle">calibration</div>
-    <div class="row"><label class="k"><input type="checkbox" id="armflip" checked> flip vertical</label></div>
+    <div class="row">
+      <label class="k"><input type="checkbox" id="armflip"> flip</label>
+      <span class="k">off</span>
+      <input id="offb" type="number" value="180" style="width:52px;background:#1e1e1e;border:1px solid #333;color:#ddd;border-radius:4px">b
+      <input id="offf" type="number" value="0" style="width:52px;background:#1e1e1e;border:1px solid #333;color:#ddd;border-radius:4px">f
+      <input id="offw" type="number" value="0" style="width:52px;background:#1e1e1e;border:1px solid #333;color:#ddd;border-radius:4px">w
+    </div>
     <canvas id="armv" style="width:100%;height:150px;display:block;background:#151515;border-radius:6px"></canvas>
     <div style="display:flex;gap:10px;align-items:center;margin-top:6px">
       <canvas id="hud" width="88" height="88" style="background:#151515;border-radius:50%"></canvas>
@@ -214,15 +221,18 @@ function drawArm(){
   x.clearRect(0,0,W,H);
   const s=last(); if(!s) return;
   const g=k=>s['s'+k];
+  const num=(id,d)=>{ const e=document.getElementById(id); const v=e?parseFloat(e.value):d; return isNaN(v)?d:v; };
   const bicep=g(joint('bicep')||62), fore=g(joint('forearm')||63), wrist=g(joint('wrist')||64);
+  const OB=num('offb',180), OF=num('offf',0), OW=num('offw',0);
+  if(bicep!=null){ try{ localStorage.setItem('ugot.offb',OB); localStorage.setItem('ugot.offf',OF); localStorage.setItem('ugot.offw',OW);}catch(e){} }
   if(bicep==null||fore==null) return;
 
   const flip = (document.getElementById('armflip') && document.getElementById('armflip').checked) ? -1 : 1;
   const rad=d=>d*Math.PI/180;
   const L1=100, L2=84, L3=44;
-  const A1=rad(bicep)*(flip?-1:1);
-  const A2=A1+rad(fore-90)*(flip?-1:1);
-  const A3=A2+rad(wrist)*(flip?-1:1);
+  const A1=rad(bicep+OB)*(flip?-1:1);
+  const A2=A1+rad(fore+OF-90)*(flip?-1:1);
+  const A3=A2+rad(wrist+OW)*(flip?-1:1);
   const pts=[[0,0],
              [Math.sin(A1)*L1, -Math.cos(A1)*L1],
              [Math.sin(A1)*L1+Math.sin(A2)*L2, -Math.cos(A1)*L1-Math.cos(A2)*L2],
@@ -237,6 +247,7 @@ function drawArm(){
   const ox=20 - minx*k + ((W-40)-spanx*k)/2;
   const oy=20 - miny*k + ((H-40)-spany*k)/2;
   const P=pts.map(([px,py])=>[ox+px*k, oy+py*k]);
+  window.armGeom={P:P, A1:A1, A2:A2, A3:A3, flip:flip, OB:OB, OF:OF, OW:OW};
 
   const SEG=[['#4ea1ff','bicep',bicep],['#ff9f40','forearm',fore],['#e35d6a','wrist',wrist]];
   x.lineWidth=2.8;
@@ -252,6 +263,44 @@ function drawArm(){
     x.fillStyle='#bbb'; x.fillText(name+'  '+val, 16, y);
   });
 }
+
+/* drag a joint handle: the handle angle becomes that joint's target */
+(function(){
+  const c=document.getElementById('armv');
+  let drag=null, timer=null;
+  const deg=r=>r*180/Math.PI;
+  function pick(x,y){
+    const g=window.armGeom; if(!g) return null;
+    const cands=[[1,'bicep',62],[2,'forearm',63],[3,'wrist',64]];
+    let best=null, bd=22;
+    cands.forEach(([i,name,j])=>{
+      const d=Math.hypot(g.P[i][0]-x, g.P[i][1]-y);
+      if(d<bd){ bd=d; best={i,name,j}; }
+    });
+    return best;
+  }
+  function send(j,a){
+    fetch(`/go?j=${j}&a=${Math.round(a)}`).catch(()=>{});
+  }
+  c.addEventListener('pointerdown',e=>{
+    const h=pick(e.offsetX,e.offsetY);
+    if(!h) return;
+    drag=h; c.setPointerCapture(e.pointerId);
+    document.getElementById('heard').textContent='drag '+h.name;
+  });
+  c.addEventListener('pointermove',e=>{
+    if(!drag) return;
+    const g=window.armGeom; if(!g) return;
+    const anchor = drag.i===1 ? g.P[0] : (drag.i===2 ? g.P[1] : g.P[2]);
+    const dx=e.offsetX-anchor[0], dy=e.offsetY-anchor[1];
+    if(Math.hypot(dx,dy)<6) return;
+    const A = deg(Math.atan2(dx,-dy));
+    if(drag.i===1){ send(62, A - g.OB - (g.flip<0? 0 : 0)); }
+    if(drag.i===2){ send(63, (A - deg(g.A1)) + 90 - g.OF); }
+    if(drag.i===3){ send(64, (A - deg(g.A2)) - g.OW); }
+  });
+  ['pointerup','pointercancel','pointerleave'].forEach(ev=>c.addEventListener(ev,()=>{ drag=null; }));
+})();
 function drawHud(){
   const c=document.getElementById('hud'); if(!c||!data) return;
   const x=c.getContext('2d'); x.clearRect(0,0,88,88);
@@ -284,6 +333,9 @@ document.getElementById('setDead').onclick=()=>{
       Object.entries(j.deadzone||{}).map(([k,v])=>k+':'+v).join(' ');
   }).catch(()=>{});
 };
+['offb','offf','offw'].forEach(id=>{
+  const e=document.getElementById(id); if(e) e.oninput=()=>{ if(data){ drawArm(); } };
+});
 document.getElementById('armflip').onchange=()=>{ if(data){ SERIES.forEach(drawPanel); drawArm(); } };
 document.getElementById('setThresh').onclick=()=>{
   fetch('/threshold?set=1').then(r=>r.json()).then(j=>{
@@ -352,6 +404,8 @@ function load(){
     data=j; const lt=last();
     if(!lt){ statEl().textContent='poly '+polls+': server up, no samples - robot on Wi-Fi?'; return; }
     SERIES.forEach(drawPanel); drawArm(); drawHud();
+    const vt=document.getElementById('vicetxt');
+    if(vt){ vt.textContent = (j.vice===1 ? 'vice: GRIP' : (j.vice===0 ? 'vice: RELEASE' : 'vice: --')); }
     statEl().innerHTML='<span style="color:#555">poll '+polls+' n='+j.samples.length+'</span> '+
       `pitch ${lt.pitch} roll ${lt.roll} yaw ${lt.yaw} `+(lt.batt!=null?`batt ${lt.batt}%`:'');
     document.getElementById('camstat').textContent='camera '+(j.cam_t?'live':'none');

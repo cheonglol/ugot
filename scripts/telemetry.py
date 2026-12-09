@@ -212,6 +212,17 @@ def _poller_session():
                         cam_state["s"] = "err"
                         print("camera error:", str(e)[:60])
 
+            # vice state, every 2 s
+            if time.time() - clamp.get("t", 0) > 2.0:
+                clamp["t"] = time.time()
+                try:
+                    st = bot.mechanical_get_clamp_status()
+                    if isinstance(st, list) and st:
+                        st = st[0]
+                    clamp["status"] = st
+                except Exception:
+                    pass
+
             # battery, every 2 s; the reading barely changes and the call is not free
             if time.time() - batt["t"] > 2.0:
                 try:
@@ -250,7 +261,7 @@ def _poller_session():
             # gyro and servo angles every other tick; the rest less often. The
             # command path below runs on every tick, so control rate is no longer
             # tied to how long a full sensor sweep takes.
-            if reading and slot == 0:
+            if reading and slot == 0 and tick % 2 == 0:
                 try:
                     g = bot.read_gyro_data()
                     last_ok = time.time()
@@ -278,14 +289,14 @@ def _poller_session():
                         rec["serr"] = "empty response %r" % (ang,)
                 except Exception as e:
                     rec["serr"] = str(e)[:120]
-            for mid in ((21, 31) if (reading and slot == 2) else ()):
+            for mid in ((21, 31) if (tick % 10 == 0) else ()):
                 try:
                     ma = bot.read_motor_angle(mid)
                     if str(mid) in ma:
                         rec["a%d" % mid] = ma[str(mid)]
                 except Exception:
                     pass
-            mids = sorted(devices["motor"]) if (reading and slot == 2) else []
+            mids = sorted(devices["motor"]) if (tick % 10 == 0) else []
             if mids:
                 try:
                     spd = bot.read_motor_speed(mids)
@@ -294,7 +305,7 @@ def _poller_session():
                             rec["m%d" % m] = spd[str(m)]
                 except Exception:
                     pass
-            for d in (sorted(devices["distance"]) if (reading and slot == 2) else []):
+            for d in (sorted(devices["distance"]) if (tick % 10 == 0) else []):
                 try:
                     rec["d%d" % d] = bot.read_distance_data(d)
                 except Exception:
@@ -814,7 +825,7 @@ def _poller_session():
             # seconds, bail out: the supervisor builds a fresh client.
             if time.time() - last_ok > 6.0:
                 raise RuntimeError("no data from the robot for 5 s - reconnecting")
-            time.sleep(0.01)
+            time.sleep(0.005)
 
 
 def poller():
@@ -1311,7 +1322,8 @@ class H(BaseHTTPRequestHandler):
                           for r in list(buf)[-300:]]
                 payload = {"samples": recent,
                            "devices": {k: sorted(v) for k, v in devices.items()},
-                           "cam_t": round(jpeg["t"], 2), "tune": dict(TUNE)}
+                           "cam_t": round(jpeg["t"], 2), "tune": dict(TUNE),
+                           "vice": clamp.get("status")}
             self._send(200, json.dumps(payload).encode())
         elif u.path == "/mark":
             name = (q.get("name") or ["mark"])[0]
