@@ -72,6 +72,7 @@ flex = {"targets": None, "tid": 0, "t0": 0.0, "last": {}}   # smooth arm interpo
 hold_req = {"on": False}                     # lock the joints so they stop sagging
 nudge = {}                                   # joint id -> target angle for fine trim
 watch = {}                                   # joint/motor id -> (commanded_at, angle_at_command)
+liftp = {"p": 0.0, "ts": 0.0}                # 0 = pickup, 1 = extended; W/S walk this
 roll_guard = {"last": 0.0, "max": None}      # previous roll, and the captured ceiling
 try:
     with open(os.path.join(HERE, "poses", "tilt.json")) as _tf:
@@ -420,6 +421,25 @@ def _poller_session():
                 except Exception:
                     pass
 
+            # coordinated lift: W and S move a single progress value, and every
+            # joint follows its interpolated target. That is how a tractor arm
+            # works - the bicep cannot rise alone, the forearm must give.
+            if time.time() - liftp["ts"] < 1.0:
+                try:
+                    with open(os.path.join(HERE, "poses", "flex.json")) as fh:
+                        poses = json.load(fh)
+                    a, b = poses["pickup"], poses["extended"]
+                    pr = max(0.0, min(1.0, liftp["p"]))
+                    tgt = {}
+                    for k in a:
+                        if k in b:
+                            tgt[int(k)] = float(a[k]) + (float(b[k]) - float(a[k])) * pr
+                    with lock:
+                        flex["targets"] = tgt
+                        flex["t0"] = time.time()   # never time out while lifting
+                except Exception:
+                    pass
+
             # smooth arm flex: every tick, nudge each joint toward its target with
             # a speed proportional to the remaining error, capped low so it eases
             # in instead of slamming. Ends when every joint is within 3 degrees.
@@ -730,7 +750,7 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>UGOT drive</ti
 const PORT=location.port||8765;
 let held={}, l=0, r=0, polls=0, data=null;
 const jogHeld={};                 /* joint id -> interval while a key is held */
-const JOGKEY={w:[62,10], s:[62,-10], a:[62,10], d:[62,-10], q:[61,10], e:[61,-10]};
+const JOGKEY={a:[62,10], d:[62,-10], q:[61,10], e:[61,-10]};
 function startJog(j,s){
   stopJog(j, true);
   jogHeld[j]=setInterval(()=>fetch(`/jog?j=${j}&s=${s}`).catch(()=>{}),150);
@@ -763,13 +783,26 @@ document.addEventListener('keydown',e=>{
   else if(k===' '){ e.preventDefault(); send('clamp?state=close'); }
   else if(k==='control'){ send('clamp?state=open'); }
   else if(k==='['){ tilt(1); } else if(k===']'){ tilt(-1); }
+  else if(k==='w'){ armStep(0.08); }
+  else if(k==='s'){ armStep(-0.08); }
   else if(JOGKEY[k]){ const [j,s]=JOGKEY[k]; startJog(j,s); }
 });
+let armTimer=null;
+function armStep(d){
+  if(armTimer) clearInterval(armTimer);
+  armTimer=setInterval(()=>fetch('/arm?d='+d).catch(()=>{}),180);
+  fetch('/arm?d='+d).catch(()=>{});
+  document.getElementById('heard').textContent = d>0 ? 'arm up' : 'arm down';
+}
 document.addEventListener('keyup',e=>{
+  const kk=e.key.toLowerCase();
+  if(kk==='w'||kk==='s'){ if(armTimer){ clearInterval(armTimer); armTimer=null; } }
+  else {
   const m=KEYMAP[e.key];
   if(m){ held[m]=false; sendDrive(); return; }
   const k=e.key.toLowerCase();
   if(JOGKEY[k]) stopJog(JOGKEY[k][0]);
+  }
 });
 function jog(j,s){ fetch(`/jog?j=${j}&s=${s}`).catch(()=>{});
   setTimeout(()=>fetch(`/jog?j=${j}&s=0`).catch(()=>{}),250); }
@@ -993,6 +1026,17 @@ class H(BaseHTTPRequestHandler):
             with lock:
                 ttsq["items"] = [i for i in ttsq["items"] if i["state"] == "speaking"]
             self._send(200, b'{"ok":true}')
+        elif u.path == "/arm":
+            try:
+                d = max(-0.3, min(0.3, float(q.get("d", ["0.08"])[0])))
+            except ValueError:
+                self._send(400, b'{"error":"bad arm step"}')
+                return
+            with lock:
+                liftp["p"] = max(0.0, min(1.0, liftp["p"] + d))
+                liftp["ts"] = time.time()
+                pos = liftp["p"]
+            self._send(200, json.dumps({"progress": round(pos, 3)}).encode())
         elif u.path == "/nudge":
             try:
                 j = int(float(q.get("j", ["63"])[0]))
