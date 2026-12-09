@@ -62,6 +62,10 @@
       <button id="zeroTilt">zero tilt (flat)</button>
     </div>
     <div class="row">
+      <button id="setThresh">set threshold here</button>
+      <span class="k" id="threshtxt">threshold --</span>
+    </div>
+    <div class="row">
       <input id="posename" placeholder="pose name" style="flex:1;min-width:80px;background:#1e1e1e;border:1px solid #333;color:#ddd;border-radius:6px;padding:4px">
       <button id="capturebtn">capture</button>
     </div>
@@ -193,7 +197,8 @@ const SERIES=[
   {id:'srv', title:'servos',  lo:-180, hi:180, pick:k=>k[0]==='s'}
 ];
 let CFG=null;
-fetch('/config').then(r=>r.json()).then(j=>{ CFG=j; if(j.offsets) document.getElementById('calibtxt').textContent='offsets '+Object.entries(j.offsets).map(([k,v])=>k+':'+v).join(' '); }).catch(()=>{});
+fetch('/config').then(r=>r.json()).then(j=>{ CFG=j;
+  if(j.threshold!=null){ const el=document.getElementById('threshtxt'); if(el) el.textContent='threshold '+j.threshold+'\u00b0'; } if(j.offsets) document.getElementById('calibtxt').textContent='offsets '+Object.entries(j.offsets).map(([k,v])=>k+':'+v).join(' '); }).catch(()=>{});
 function joint(role){ return CFG ? CFG.joints[role] : null; }
 function drawArm(){
   const c=document.getElementById('armv'); if(!c||!data) return;
@@ -238,6 +243,12 @@ document.getElementById('zeroTilt').onclick=()=>{
   const t=CFG?CFG.tilt:[21,51];
   fetch('/zero?j='+t[0]).then(()=>fetch('/zero?j='+t[1])).catch(()=>{});
   document.getElementById('heard').textContent='tilt zeroed at this pose';
+};
+document.getElementById('setThresh').onclick=()=>{
+  fetch('/threshold?set=1').then(r=>r.json()).then(j=>{
+    document.getElementById('threshtxt').textContent='threshold '+(j.threshold??'--')+'\u00b0';
+    document.getElementById('heard').textContent='tilt threshold set';
+  }).catch(()=>{});
 };
 document.getElementById('capturebtn').onclick=()=>{
   const n=(document.getElementById('posename').value||'pose').replace(/\s+/g,'_');

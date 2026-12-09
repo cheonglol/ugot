@@ -915,6 +915,32 @@ class H(BaseHTTPRequestHandler):
                     print("calib save failed:", e)
             self._send(200, json.dumps({"joint": j, "offset": round(off, 1), "now_reads": 0,
                                         "saved": True}).encode())
+        elif u.path == "/threshold":
+            if (q.get("set") or ["0"])[0] == "1":
+                s = {}
+                with lock:
+                    for row in reversed(buf):
+                        if row.get("roll") is not None:
+                            s = row
+                            break
+                roll = s.get("roll")
+                if roll is None:
+                    self._send(503, b'{"error":"no attitude yet"}')
+                    return
+                rec_t = {"generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                         "kind": "tilt threshold", "roll": roll, "pitch": s.get("pitch"),
+                         "levers": {"21": s.get("s21"), "51": s.get("s51")}}
+                try:
+                    with open(os.path.join(HERE, "poses", "tilt.json"), "w") as fh:
+                        json.dump(rec_t, fh, indent=2)
+                except Exception:
+                    pass
+                with lock:
+                    roll_guard["max"] = float(roll)
+                self._send(200, json.dumps({"threshold": roll, "saved": True}).encode())
+            else:
+                with lock:
+                    self._send(200, json.dumps({"threshold": roll_guard["max"]}).encode())
         elif u.path == "/config":
             with lock:
                 payload = {
@@ -925,6 +951,7 @@ class H(BaseHTTPRequestHandler):
                     "servo_min": C.SERVO_MIN, "servo_max": C.SERVO_MAX,
                     "tilt_travel": getattr(C, "TILT_TRAVEL", 52),
                     "offsets": dict(offsets),
+                    "threshold": roll_guard.get("max"),
                 }
             try:
                 payload["poses"] = sorted(f[:-5] for f in os.listdir(os.path.join(HERE, "poses")) if f.endswith(".json"))
