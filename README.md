@@ -327,3 +327,19 @@ command rather than a script.
 The SDK prints "No camera data received" on every empty read, which buried the
 useful lines. The poller now swallows that print and reports camera state once per
 change: `camera: frames`, `camera: no frames from the robot`, or the error text.
+
+## Starting and stopping
+
+```bash
+./serve.sh              # foreground; ctrl-c stops it
+./serve.sh -d           # detached, keeps running after the terminal closes
+./serve.sh status       # is it up, plus battery and attitude
+./serve.sh stop
+./serve.sh log          # tail the detached log
+```
+
+Robot address defaults to `192.168.100.46`, port to `8765`. Override with
+`UGOT_ADDR=... UGOT_PORT=...`. It checks the venv first and tells you the exact
+`uv` line if it is missing.
+
+Then `./u status`, `./u tilt +5`, `./u say "hello"` for one-shot control.
