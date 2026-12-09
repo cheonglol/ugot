@@ -32,9 +32,9 @@ from ugot import ugot
 
 ADDR = sys.argv[1] if len(sys.argv) > 1 else "192.168.100.46"
 PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8765
-RATE = 8.0
+RATE = 10.0
 REFRESH = 15.0
-DEADMAN = 0.6
+DEADMAN = 1.2
 DRIVE_MOTORS = {"l": [21, 31], "r": [41, 51]}
 # Both motors are wired mirrored on this build: forward commands drove the robot
 # backwards and turning was reversed. Values here are the server-side polarity,
@@ -51,7 +51,8 @@ buf = deque(maxlen=4800)
 marks = []
 devices = {}
 jpeg = {"bytes": None, "t": 0.0}
-drive = {"l": 0, "r": 0, "t": 0.0, "applied": (0, 0)}
+DRIVE_ACCEL = 320.0   # speed units per second, so a late packet is a slope not a step
+drive = {"l": 0, "r": 0, "t": 0.0, "applied": (0, 0), "v": (0.0, 0.0)}
 jog = {}            # joint id -> dict(target, ts, v, sent)
 goal = {}           # joint id -> [target angle, timestamp] for /neutral
 spin = {"m": None, "s": 0, "until": 0.0}   # one-motor test pulse
@@ -62,6 +63,7 @@ _volume = {"v": None}
 _cam_state = None
 batt = {"v": None, "chg": False, "t": 0.0}   # polled every 2 s
 lift = {"cmd": None}                        # requested motor angle delta for the shell
+flex = {"targets": None, "tid": 0}           # smooth arm interpolation between poses
 announced = set()   # battery thresholds already spoken this charge cycle
 charge_cycle = {"state": None}
 
@@ -75,7 +77,7 @@ LOW_LINE = "Battery low, thirty percent. Charge me soon."
 # Arm motion shaping. A servo that is idle ramps up instead of snapping to full
 # speed; a joint already moving fast ignores a sudden reversal that arrives
 # inside GRACE, because that is usually a late packet rather than a real command.
-JOG_ACCEL = 190.0   # speed units per second
+JOG_ACCEL = 140.0   # speed units per second
 JOG_KICK = 16       # below this the servo barely moves, so never send less
 JOG_MAX = 60
 JOG_FAST = 20       # above this the joint counts as already moving
@@ -236,15 +238,22 @@ def poller():
                 # robot today. The wheelleg_* form calls are accepted and ignored
                 # until a model is selected on the robot's own screen.
                 L, R = want
+                ddt = 1.0 / RATE
+                vl, vr = drive["v"]
+                vl += max(-DRIVE_ACCEL * ddt, min(DRIVE_ACCEL * ddt, L - vl))
+                vr += max(-DRIVE_ACCEL * ddt, min(DRIVE_ACCEL * ddt, R - vr))
+                if abs(L) < 0.5 and abs(vl) < 1.0: vl = 0.0
+                if abs(R) < 0.5 and abs(vr) < 1.0: vr = 0.0
+                drive["v"] = (vl, vr)
                 try:
                     for m in DRIVE_MOTORS["l"]:
-                        bot.turn_motor_speed(m, int(L * DRIVE_INVERT["l"]))
+                        bot.turn_motor_speed(m, int(vl * DRIVE_INVERT["l"]))
                     for m in DRIVE_MOTORS["r"]:
-                        bot.turn_motor_speed(m, int(R * DRIVE_INVERT["r"]))
+                        bot.turn_motor_speed(m, int(vr * DRIVE_INVERT["r"]))
                 except Exception:
                     pass
                 drive["applied"] = want
-                rec["cmd"] = want
+                rec["cmd"] = [int(vl), int(vr)]
 
             # joint jogs: ramp up, honour the deadman, and re-send every tick.
             # Re-sending matters: a single speed command makes the servo time out
@@ -252,7 +261,11 @@ def poller():
             with lock:
                 jitems = [(j, dict(d)) for j, d in jog.items()]
             jdt = 1.0 / RATE
+            with lock:
+                flexing = set(flex["targets"].keys()) if flex.get("targets") else set()
             for j, d in jitems:
+                if int(j) in flexing:
+                    continue   # the flex controller owns this joint right now
                 target = d["target"] if (time.time() - d["ts"]) <= DEADMAN else 0
                 v = d["v"]
                 if v < target:
@@ -289,6 +302,40 @@ def poller():
                     bot.set_volume(int(vol))
                 except Exception:
                     pass
+
+            # smooth arm flex: every tick, nudge each joint toward its target with
+            # a speed proportional to the remaining error, capped low so it eases
+            # in instead of slamming. Ends when every joint is within 3 degrees.
+            with lock:
+                fl = dict(flex)
+            if fl["targets"]:
+                done = True
+                seen = 0
+                for j, tgt in fl["targets"].items():
+                    cur = rec.get("s%d" % j)
+                    if cur is None:
+                        done = False      # no reading yet: not finished, just unknown
+                        continue
+                    seen += 1
+                    err = tgt - cur
+                    if abs(err) <= 3.0:
+                        try:
+                            bot.turn_servo_speed(int(j), 0)
+                            bot.stop_servo(int(j), lock=False)
+                        except Exception:
+                            pass
+                        continue
+                    done = False
+                    sp = int(max(-16, min(16, err * 1.2)))
+                    if abs(sp) < 10:
+                        sp = 10 if sp > 0 else -10
+                    try:
+                        bot.turn_servo_speed(int(j), sp)
+                    except Exception:
+                        pass
+                if done and seen == len(fl["targets"]):
+                    with lock:
+                        flex["targets"] = None
 
             # shell lift by motor ANGLE, both motors driven to the same target
             with lock:
@@ -655,8 +702,8 @@ function load(){
 }
 /* ---- bindings: a key can drive several servos at once ---- */
 const DEF=[
-  {ids:[62,63], key:'w', dir: 1, speed:20},
-  {ids:[62,63], key:'s', dir:-1, speed:20},
+  {flex:'pickup',   key:'w', dir: 1, speed:20},
+  {flex:'extended', key:'s', dir:-1, speed:20},
   {tilt:[21,51], key:'[', dir: 1, speed:22},
   {tilt:[21,51], key:']', dir:-1, speed:22},
   {ids:[62],    key:'a', dir: 1, speed:18},
@@ -679,6 +726,7 @@ function buildBind(){
   const map=[['\u2191 \u2193 \u2190 \u2192','drive (forward / back / turn)']];
   bind.forEach(b=>{
     const what = b.home ? 'neutral pose'
+               : b.flex ? ('arm flex to ' + b.flex)
                : b.tilt ? 'camera tilt  (s21+s51)'
                : b.clamp ? ('vice '+b.clamp)
                : b.motors ? ('motors '+b.motors.join('+'))
@@ -746,6 +794,7 @@ document.addEventListener('keydown',e=>{
       e.preventDefault();
       if(b.home){ fetch('/neutral').catch(()=>{}); return; }
       if(b.clamp){ fetch(`/clamp?state=${b.clamp}`).catch(()=>{}); return; }
+      if(b.flex){ fetch(`/flex?to=${b.flex}`).catch(()=>{}); return; }
       if(b.tilt){ tiltRun(b.dir*b.speed); return; }
       if(b.motors){ b.motors.forEach(m=>setMotorLogin(m,b.dir*b.speed)); return; }
       b.ids.forEach(id=>setJog(id,true,b.dir*b.speed));
@@ -758,7 +807,8 @@ document.addEventListener('keyup',e=>{
   bind.forEach(b=>{
     if(b.key && b.key===e.key && !b.home && !b.clamp){
       e.preventDefault();
-      if(b.tilt){ tiltRun(0); return; }
+      if(b.tilt){ return; }
+      if(b.flex){ return; }
       if(b.motors){ b.motors.forEach(m=>setMotorLogin(m,0)); }
       else { b.ids.forEach(id=>setJog(id,false,0)); }
     }
@@ -827,6 +877,18 @@ class H(BaseHTTPRequestHandler):
             with lock:
                 lift["cmd"] = d
             self._send(200, json.dumps({"d": d}).encode())
+        elif u.path == "/flex":
+            pose_name = (q.get("to") or ["pickup"])[0]
+            try:
+                with open(os.path.join(HERE, "poses", "flex.json")) as fh:
+                    poses = json.load(fh)
+                targets = {int(k): float(v) for k, v in poses[pose_name].items()}
+            except Exception as e:
+                self._send(400, json.dumps({"error": "no pose: %s" % e}).encode())
+                return
+            with lock:
+                flex["targets"] = targets
+            self._send(200, json.dumps({"to": pose_name, "targets": targets}).encode())
         elif u.path == "/quiet":
             with lock:
                 for j in list(jog.keys()):

@@ -1,0 +1,6 @@
+{
+  "generated": "2026-12-09T16:20:00Z",
+  "note": "Two arm poses for the W/S flex. extended is the arm pulled vertical with the wrist straight; pickup is jaws around the ball, read from the camera. Roll levers stay where they are.",
+  "extended": {"61": -91, "62": -154, "63": 104, "64": 1},
+  "pickup":   {"61": -91, "62": -81,  "63": 45,  "64": 47}
+}

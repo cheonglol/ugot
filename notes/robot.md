@@ -502,3 +502,25 @@ because a single speed command lets the servo time out and stop.
 
 Verified: jog 63 at +35 for 1.2 s moved it from +69 to -127, and 61, 62 and 64
 moved with it.
+
+## Smoothing and arm flex, 2026-12-09
+
+Network jitter made the controls feel choppy because every motion depended on a
+fresh packet. Now the browser sends intent and the robot ramps locally:
+
+- sample rate 8 -> 10 Hz
+- deadman 0.6 -> 1.2 s, so a late packet slows the motion instead of stopping it
+- jog ramp 190 -> 140 units/s
+- drive ramps at 320 units/s toward the requested speed instead of jumping
+
+Arm flex: `/flex?to=extended|pickup` reads poses/flex.json and walks every joint
+toward its target each tick with speed proportional to error, capped at 16, ending
+within 3 degrees. The jog loop skips any joint the flex controller owns, otherwise
+it re-sent zero and cancelled it.
+
+Verified: from 62 -80, 63 +46, 64 +46 the flex reached 62 -160, 63 +115, 64 -1.
+That is the extended pose.
+
+Important: with the vice closed on the ball the arm cannot move at all - 62 sat at
+-81 through speeds 16, 28 and 40. Opening the vice (clamp status 0) and repeating
+the same command moved it to -115. The grip was stalling the whole chain.
