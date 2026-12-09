@@ -814,8 +814,23 @@ const SERIES=[
   {id:'srv', title:'servos',  lo:-180, hi:180, pick:k=>k[0]==='s'}
 ];
 const COL=["#4ea1ff","#ff9f40","#43d17a","#e35d6a","#b07cff","#22d3ee"];
-function last(){ return data && data.samples.length ? data.samples[data.samples.length-1] : null; }
-function keys(){ const l=last(); return l? Object.keys(l).filter(k=>k!=='t'&&k!=='cmd') : []; }
+function last(){
+  if(!data || !data.samples.length) return null;
+  // newest row that actually carries readings
+  for(let i=data.samples.length-1; i>=0 && i>data.samples.length-60; i--){
+    const s=data.samples[i];
+    if(s.pitch!=null) return s;
+  }
+  return data.samples[data.samples.length-1];
+}
+function keys(){
+  // sensors are read on alternating ticks, so the newest row may be short.
+  // Union the recent window instead of trusting one sample.
+  if(!data) return [];
+  const set=new Set();
+  data.samples.slice(-60).forEach(s=>Object.keys(s).forEach(k=>{ if(k!=='t'&&k!=='cmd') set.add(k); }));
+  return Array.from(set);
+}
 function drawPanel(p){
   const ks=keys().filter(p.pick);
   let box=document.getElementById('box-'+p.id);
@@ -861,7 +876,7 @@ function load(){
 function statEl(){ return document.getElementById('stat'); }
 // holding a key must keep the server fed: it stops anything idle after 1.2 s
 setInterval(()=>{ if(held.up||held.down||held.left||held.right) sendDrive(); },200);
-setInterval(load,500); load();
+setInterval(load,300); load();
 </script></body></html>
 """
 
