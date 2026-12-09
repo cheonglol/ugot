@@ -65,7 +65,6 @@ goal = {}           # joint id -> [target angle, timestamp] for /neutral
 spin = {"m": None, "s": 0, "until": 0.0}   # one-motor test pulse
 clamp = {"cmd": None, "status": None}      # "close" or "open", applied by the poller
 tts = {"text": None, "voice": 0}            # typed speech, spoken by the poller
-            # typed speech, spoken by the poller
 ttsq = {"items": [], "busy": False, "started": 0.0, "dur": 0.0, "next_id": 1}
 listen = {"req": 0, "done": 0, "text": None, "t": 0.0, "on": False}   # ASR only, muted by default
 _volume = {"v": None}
@@ -888,6 +887,21 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         q = parse_qs(u.query)
+        if u.path in ("/app.js", "/app.css"):
+            name = u.path.lstrip("/")
+            try:
+                with open(os.path.join(HERE, "src", name), "rb") as fh:
+                    data = fh.read()
+                ctype = "application/javascript" if name.endswith(".js") else "text/css"
+                self.send_response(200)
+                self.send_header("Content-Type", ctype + "; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            except Exception:
+                self._send(404, b'{"error":"no asset"}')
+            return
         if u.path == "/":
             body = page_html().encode()
             self.send_response(200)
