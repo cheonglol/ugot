@@ -75,6 +75,9 @@ flex = {"targets": None, "tid": 0, "t0": 0.0, "last": {}}   # smooth arm interpo
 hold_req = {"on": False}                     # lock the joints so they stop sagging
 nudge = {}                                   # joint id -> target angle for fine trim
 watch = {}                                   # joint/motor id -> (commanded_at, angle_at_command)
+manual = {}          # joint -> time until which we keep our hands off it
+last_cmd = {}        # joint -> when we last sent it a speed
+stops = {}           # joint -> list of (angle, direction) where it has stalled before
 grab = {"targets": None, "t0": 0.0, "T": 2.0, "joints": tuple(C.LIFT_JOINTS) + (C.J_WRIST,)}   # synchronised move
 CALIB_FILE = os.path.join(HERE, "poses", "calib.json")
 try:
@@ -259,7 +262,14 @@ def _poller_session():
                     for s in sids:
                         if str(s) in ang:
                             off = offsets.get(str(s), 0.0)
-                            rec["s%d" % s] = (ang[str(s)] - off) if off else ang[str(s)]
+                            val = (ang[str(s)] - off) if off else ang[str(s)]
+                            rec["s%d" % s] = val
+                            prev = state.get("s%d" % s)
+                            if (prev is not None and abs(val - prev) > 1.2
+                                    and time.time() - last_cmd.get(int(s), 0) > 0.5):
+                                # nobody commanded that: a hand is on the arm
+                                manual[int(s)] = time.time() + 1.2
+
                     if not any("s%d" % s in rec for s in sids):
                         rec["serr"] = "empty response %r" % (ang,)
                 except Exception as e:
@@ -356,7 +366,12 @@ def _poller_session():
                     elif abs(roll_now) >= 30.0 and growing:
                         sent = 0          # hard stop if the capture is missing
                 ang = rec.get("s%d" % j)
+                if manual.get(int(j), 0) > time.time():
+                    sent = 0                      # being moved by hand: hands off
                 if ang is not None:
+                    for (stop_ang, stop_dir) in stops.get(int(j), ()):
+                        if stop_dir * sent > 0 and abs(ang - stop_ang) < 3.0:
+                            sent = 0          # it stalled here before: do not try again
                     if ang >= C.SERVO_MAX and sent > 0:
                         sent = 0
                     elif ang <= C.SERVO_MIN and sent < 0:
@@ -403,6 +418,7 @@ def _poller_session():
                             jog[j]["v"] = 0.0
                     watch.pop(j, None)
                     rec.setdefault("stalled", []).append(j)
+                    stops.setdefault(int(j), []).append((cur, 1 if d.get("target", 0) > 0 else -1))
                     print("stall guard: joint", j, "stopped at", cur)
 
             # fine trim: move one joint by a degree or two and stop there
