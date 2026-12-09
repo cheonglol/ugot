@@ -51,6 +51,13 @@
     </div>
     <div class="ptitle">nudge 5&deg;</div>
     <div id="nudges"></div>
+    <div class="ptitle">keys</div>
+    <div class="k">arrows drive &middot; w/s arm lift &middot; a/d bicep &middot; q/e neck<br>
+      [ ] tilt &middot; space grip &middot; alt release &middot; shift/ctrl aim vice &middot; n neutral</div>
+  </div>
+  <!-- right: graphs -->
+  <div class="col" id="right"><div id="graphs"></div>
+<div id="calib" style="margin-top:14px">
     <div class="ptitle">calibration</div>
     <canvas id="armv" style="width:100%;height:150px;display:block;background:#151515;border-radius:6px"></canvas>
     <div style="display:flex;gap:10px;align-items:center;margin-top:6px">
@@ -70,12 +77,7 @@
       <button id="capturebtn">capture</button>
     </div>
     <div class="row"><span class="k" id="calibtxt">offsets --</span></div>
-    <div class="ptitle">keys</div>
-    <div class="k">arrows drive &middot; w/s arm lift &middot; a/d bicep &middot; q/e neck<br>
-      [ ] tilt &middot; space grip &middot; alt release &middot; shift/ctrl aim vice &middot; n neutral</div>
-  </div>
-  <!-- right: graphs -->
-  <div class="col" id="graphs"></div>
+</div></div>
 </div>
 <script>
 const PORT=location.port||8765;
