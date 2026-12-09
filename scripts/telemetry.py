@@ -945,8 +945,7 @@ class H(BaseHTTPRequestHandler):
             self._send(200, json.dumps({"to": pose_name, "targets": targets}).encode())
         elif u.path == "/hold":
             with lock:
-                for j in list(jog.keys()):
-                    jog[j]["target"] = 0
+                jog.clear()          # otherwise the jog loop re-releases the joints
                 goal.clear()
                 flex["targets"] = None
                 drive["l"] = drive["r"] = 0
