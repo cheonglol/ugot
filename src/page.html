@@ -223,6 +223,27 @@ function drawArm(){
   x.fillText('bicep '+bicep, 4, 12); x.fillText('forearm '+fore, 4, 24); x.fillText('wrist '+wrist, 4, 36);
 }
 let hudRef=null;   /* heading that counts as 12 o'clock */
+/* drag the drawing to push the arm: vertical = bicep, horizontal = forearm */
+(function(){
+  const c=document.getElementById('armv');
+  let down=false, lx=0, ly=0, timer=null;
+  const send=(j,s)=>{ fetch(`/jog?j=${j}&s=${s}`).catch(()=>{}); };
+  function stop(){ [62,63].forEach(j=>send(j,0)); if(timer){ clearInterval(timer); timer=null; } }
+  c.addEventListener('pointerdown',e=>{ down=true; lx=e.offsetX; ly=e.offsetY; c.setPointerCapture(e.pointerId); });
+  c.addEventListener('pointermove',e=>{
+    if(!down) return;
+    const dx=e.offsetX-lx, dy=e.offsetY-ly;
+    if(Math.abs(dx)<3 && Math.abs(dy)<3) return;
+    lx=e.offsetX; ly=e.offsetY;
+    const sb=Math.max(-40,Math.min(40,-dy*3));   // drag up raises the bicep
+    const sf=Math.max(-40,Math.min(40,-dx*3));   // drag left folds the forearm
+    if(timer) clearInterval(timer);
+    const hold=()=>{ if(sb) send(62,Math.round(sb)); if(sf) send(63,Math.round(sf)); };
+    hold(); timer=setInterval(hold,120);
+    document.getElementById('heard').textContent='drag bicep '+Math.round(sb)+' forearm '+Math.round(sf);
+  });
+  ['pointerup','pointerleave','pointercancel'].forEach(ev=>c.addEventListener(ev,()=>{ down=false; stop(); }));
+})();
 function drawHud(){
   const c=document.getElementById('hud'); if(!c||!data) return;
   const x=c.getContext('2d'); x.clearRect(0,0,88,88);
