@@ -222,20 +222,25 @@ function drawArm(){
   x.fillStyle='#666'; x.font='10px system-ui';
   x.fillText('bicep '+bicep, 4, 12); x.fillText('forearm '+fore, 4, 24); x.fillText('wrist '+wrist, 4, 36);
 }
+let hudRef=null;   /* heading that counts as 12 o'clock */
 function drawHud(){
   const c=document.getElementById('hud'); if(!c||!data) return;
   const x=c.getContext('2d'); x.clearRect(0,0,88,88);
   const s=last(); if(!s) return;
   const base=s['s'+(joint('base')||61)];
   if(base==null) return;
-  const rad=base*Math.PI/180;
+  // first reading becomes 12 o'clock, unless the base has been zeroed
+  if(hudRef===null){ hudRef = (CFG && CFG.offsets && CFG.offsets['61']) ? 0 : base; }
+  const shown = base - hudRef;
+  const rad=shown*Math.PI/180;
   x.strokeStyle='#262626'; x.beginPath(); x.arc(44,44,36,0,7); x.stroke();
   x.strokeStyle='#4ea1ff'; x.lineWidth=2.5; x.beginPath();
   x.moveTo(44,44); x.lineTo(44+Math.sin(rad)*32, 44-Math.cos(rad)*32); x.stroke();
   x.fillStyle='#666'; x.font='10px system-ui'; x.fillText('fwd', 38, 10);
-  document.getElementById('hudtxt').textContent='swivel '+(base>0?'+':'')+base.toFixed(0)+'\u00b0';
+  document.getElementById('hudtxt').textContent='swivel '+(shown>0?'+':'')+shown.toFixed(0)+'\u00b0';
 }
 document.getElementById('zeroBase').onclick=()=>{
+  hudRef = null;
   fetch('/zero?j='+(joint('base')||61)).then(()=>fetch('/config')).then(r=>r.json()).then(j=>CFG=j).catch(()=>{});
   document.getElementById('heard').textContent='base zeroed';
 };
