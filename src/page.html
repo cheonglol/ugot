@@ -68,9 +68,9 @@
       <label class="k"><input type="checkbox" id="armmirror"> mirror</label>
       <label class="k"><input type="checkbox" id="armrot"> rotate 180</label>
       <span class="k">off</span>
-      <input id="offb" type="number" value="-173" style="width:52px;background:#1e1e1e;border:1px solid #333;color:#ddd;border-radius:4px">b
-      <input id="offf" type="number" value="-105" style="width:52px;background:#1e1e1e;border:1px solid #333;color:#ddd;border-radius:4px">f
-      <input id="offw" type="number" value="24" style="width:52px;background:#1e1e1e;border:1px solid #333;color:#ddd;border-radius:4px">w
+      <input id="offb" type="number" value="-16" style="width:52px;background:#1e1e1e;border:1px solid #333;color:#ddd;border-radius:4px">b
+      <input id="offf" type="number" value="-15" style="width:52px;background:#1e1e1e;border:1px solid #333;color:#ddd;border-radius:4px">f
+      <input id="offw" type="number" value="103" style="width:52px;background:#1e1e1e;border:1px solid #333;color:#ddd;border-radius:4px">w
     </div>
     <canvas id="armv" style="width:100%;height:150px;display:block;background:#151515;border-radius:6px"></canvas>
     <div style="display:flex;gap:10px;align-items:center;margin-top:6px">
@@ -226,7 +226,7 @@ function drawArm(){
   const g=k=>s['s'+k];
   const num=(id,d)=>{ const e=document.getElementById(id); const v=e?parseFloat(e.value):d; return isNaN(v)?d:v; };
   const bicep=g(joint('bicep')||62), fore=g(joint('forearm')||63), wrist=g(joint('wrist')||64);
-  const OB=num('offb',-173), OF=num('offf',-105), OW=num('offw',24);
+  const OB=num('offb',-16), OF=num('offf',-15), OW=num('offw',103);
   if(bicep!=null){ try{ localStorage.setItem('ugot.offb',OB); localStorage.setItem('ugot.offf',OF); localStorage.setItem('ugot.offw',OW);}catch(e){} }
   if(bicep==null||fore==null) return;
 
