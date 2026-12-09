@@ -16,6 +16,8 @@
  .keys button.on{border-color:#4ea1ff;background:#1b2c3f;color:#fff;box-shadow:0 0 0 1px #4ea1ff inset}
  .chip.key{display:inline-block;border:1px solid #2a3a4a;color:#5a7a96;border-radius:10px;padding:1px 7px;font-size:11px;margin-right:4px}
  .chip.key.on{border-color:#4ea1ff;color:#cfe6ff;background:#152434}
+ .kbtn{min-width:34px;padding:3px 6px;border:1px solid #2a3a4a;color:#7fa8c9;background:#141d26;border-radius:6px;font-size:11px}
+ .kbtn.on{border-color:#4ea1ff;color:#cfe6ff;background:#152434}
  canvas{width:100%;display:block;background:#181818;border-radius:6px}
  #hud{width:88px!important;height:88px!important;flex:0 0 88px;background:#151515;border-radius:50%}
  #armv{height:150px!important}
@@ -223,9 +225,25 @@ document.getElementById('listenbtn').onclick=()=>{ fetch('/listen').catch(()=>{}
   };
 });
 const NUDGE={21:'tilt L  [ ]',51:'tilt R  [ ]',61:'neck  a / d',62:'bicep  q / e',63:'forearm  w / s',64:'wrist  shift / ctrl'};
-document.getElementById('nudges').innerHTML=Object.entries(NUDGE).map(([id,name])=>
-  `<div class="row"><span class="k" style="min-width:56px">${name}</span>
-   <button data-j="${id}" data-d="-5">-</button><button data-j="${id}" data-d="5">+</button></div>`).join('');
+/* one row per part: name, its keys as buttons, then the 5 degree nudge */
+const KEYSET={21:[['[',21]],51:[[']',51]],61:[['a',61],['d',61]],62:[['q',62],['e',62]],
+              63:[],64:[['shift',64],['ctrl',64]]};
+const KEYSPEED={21:-8,51:8,61:20,64:10};
+document.getElementById('nudges').innerHTML=Object.entries(NUDGE).map(([id,name])=>{
+  const keys=(KEYSET[id]||[]).map(([label,j])=>
+    `<button class="kbtn" data-j="${j}" data-label="${label}">${label}</button>`).join('');
+  return `<div class="row"><span class="k" style="min-width:86px">${name}</span>${keys}
+   <button data-j="${id}" data-d="-5">-</button><button data-j="${id}" data-d="5">+</button></div>`;
+}).join('');
+document.querySelectorAll('.kbtn').forEach(b=>{
+  const j=+b.dataset.j, label=b.dataset.label;
+  const dir = j===51 ? -1 : 1;
+  const sp = (KEYSPEED[j]||10) * (label==='e'||label==='d'||label==='ctrl' ? -1 : 1) * (dir<0?-1:1);
+  const speed = Math.abs(sp);
+  const sign = (label==='e'||label==='d'||label==='ctrl') ? -1 : 1;
+  b.onpointerdown=()=>{ startJog(j, sign*speed); b.classList.add('on'); };
+  b.onpointerup=b.onpointerleave=()=>{ stopJog(j); b.classList.remove('on'); };
+});
 document.querySelectorAll('#nudges button').forEach(b=>b.onclick=()=>{
   fetch(`/nudge?j=${b.dataset.j}&d=${b.dataset.d}`).catch(()=>{});
   document.getElementById('heard').textContent='nudge '+b.dataset.j+' '+b.dataset.d+' deg';

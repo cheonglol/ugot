@@ -130,7 +130,7 @@ LOW_LINE = "Battery low, thirty percent. Charge me soon."
 # speed; a joint already moving fast ignores a sudden reversal that arrives
 # inside GRACE, because that is usually a late packet rather than a real command.
 JOG_ACCEL = 900.0   # default; overridden at runtime by /tune
-TUNE = {"jog_accel": 900.0, "flex_gain": 3.0, "flex_cap": 60.0}   # live smoothing knobs
+TUNE = {"jog_accel": 900.0, "flex_gain": 3.0, "flex_cap": 60.0, "cam_every": 6}   # live knobs
 JOG_KICK = C.JOG_KICK
 JOG_MAX = 60
 JOG_FAST = 20       # above this the joint counts as already moving
@@ -193,7 +193,7 @@ def _poller_session():
                 devices = discover(bot)
                 last_refresh = time.time()
 
-            if tick % 6 == 0:
+            if tick % max(1, int(TUNE.get('cam_every', 6))) == 0:
                 try:
                     with contextlib.redirect_stdout(io.StringIO()):
                         frame = bot.read_camera_data()
@@ -1130,7 +1130,7 @@ class H(BaseHTTPRequestHandler):
         elif u.path == "/tune":
             changed = {}
             with lock:
-                for k in ("jog_accel", "flex_gain", "flex_cap"):
+                for k in ("jog_accel", "flex_gain", "flex_cap", "cam_every"):
                     if k in q:
                         try:
                             TUNE[k] = float(q[k][0])
