@@ -296,10 +296,13 @@ function drawArm(){
     const anchor = drag.i===1 ? g.P[0] : (drag.i===2 ? g.P[1] : g.P[2]);
     const dx=e.offsetX-anchor[0], dy=e.offsetY-anchor[1];
     if(Math.hypot(dx,dy)<6) return;
-    const A = deg(Math.atan2(dx,-dy));
-    if(drag.i===1){ send(62, A - g.OB - (g.flip<0? 0 : 0)); }
-    if(drag.i===2){ send(63, (A - deg(g.A1)) + 90 - g.OF); }
-    if(drag.i===3){ send(64, (A - deg(g.A2)) - g.OW); }
+    // the drawing may be flipped and/or mirrored: undo both before mapping
+    const mir = (document.getElementById('armmirror') && document.getElementById('armmirror').checked) ? -1 : 1;
+    const A = deg(Math.atan2(dx*mir, -dy)) * g.flip;
+    const A1d = deg(g.A1)*g.flip, A2d = deg(g.A2)*g.flip;
+    if(drag.i===1){ send(62, A - g.OB); }
+    if(drag.i===2){ send(63, (A - A1d) + 90 - g.OF); }
+    if(drag.i===3){ send(64, (A - A2d) - g.OW); }
   });
   ['pointerup','pointercancel','pointerleave'].forEach(ev=>c.addEventListener(ev,()=>{ drag=null; }));
 })();
