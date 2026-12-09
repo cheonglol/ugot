@@ -65,6 +65,7 @@ cam_state = {"s": None}
 batt = {"v": None, "chg": False, "t": 0.0}   # polled every 2 s
 lift = {"cmd": None}                        # requested motor angle delta for the shell
 flex = {"targets": None, "tid": 0}           # smooth arm interpolation between poses
+hold_req = {"on": False}                     # lock the joints so they stop sagging
 roll_guard = {"last": 0.0, "max": None}      # previous roll, and the captured ceiling
 try:
     with open(os.path.join(HERE, "poses", "tilt.json")) as _tf:
@@ -316,6 +317,17 @@ def poller():
                 with lock:
                     if j in jog:
                         jog[j].update(v=v, sent=sent)
+
+            # hold: lock every joint in place. Stops the sag, hums instead.
+            with lock:
+                want_hold = hold_req["on"]
+                hold_req["on"] = False
+            if want_hold:
+                for j in (21, 51, 61, 62, 63, 64):
+                    try:
+                        bot.stop_servo(int(j), lock=True)
+                    except Exception:
+                        pass
 
             # volume, applied once when it changes
             with lock:
@@ -931,6 +943,16 @@ class H(BaseHTTPRequestHandler):
             with lock:
                 flex["targets"] = targets
             self._send(200, json.dumps({"to": pose_name, "targets": targets}).encode())
+        elif u.path == "/hold":
+            with lock:
+                for j in list(jog.keys()):
+                    jog[j]["target"] = 0
+                goal.clear()
+                flex["targets"] = None
+                drive["l"] = drive["r"] = 0
+                drive["t"] = time.time()
+                hold_req["on"] = True
+            self._send(200, b'{"ok":true}')
         elif u.path == "/quiet":
             with lock:
                 for j in list(jog.keys()):

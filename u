@@ -119,6 +119,11 @@ def cmd_quiet(a):
     print("all joints released, motors off")
 
 
+def cmd_hold(a):
+    print(get("/hold"))
+    print("joints locked - they will not sag, but they will hum")
+
+
 def cmd_stop(a):
     get("/stop")
     for j in (21, 51, 61, 62, 63, 64):
@@ -152,6 +157,7 @@ c = sub.add_parser("clamp"); c.add_argument("state", choices=("close", "open", "
 
 sub.add_parser("stop").set_defaults(fn=cmd_stop)
 sub.add_parser("quiet").set_defaults(fn=cmd_quiet)
+sub.add_parser("hold").set_defaults(fn=cmd_hold)
 
 a = p.parse_args()
 try:
