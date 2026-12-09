@@ -71,6 +71,7 @@ listen = {"req": 0, "done": 0, "text": None, "t": 0.0, "on": False}   # ASR only
 _volume = {"v": None}
 cam_state = {"s": None}
 stop_event = threading.Event()
+sdk = {"bot": None}          # shared handle so HTTP can push a command immediately
 batt = {"v": None, "chg": False, "t": 0.0}   # polled every 2 s
 lift = {"cmd": None}                        # requested motor angle delta for the shell
 flex = {"targets": None, "tid": 0, "t0": 0.0, "last": {}}   # smooth arm interpolation between poses
@@ -377,6 +378,11 @@ def _poller_session():
                 ang = rec.get("s%d" % j)
                 if manual.get(int(j), 0) > time.time():
                     sent = 0                      # being moved by hand: hands off
+                if int(j) == C.J_WRIST and sent:
+                    # half speed on the wrist: full speed on alternate ticks only,
+                    # because the servo ignores anything under ~10 anyway
+                    if tick % 2:
+                        sent = 0
                 if ang is not None:
                     for (stop_ang, stop_dir) in stops.get(int(j), ()):
                         if stop_dir * sent > 0 and abs(ang - stop_ang) < 3.0:
@@ -1294,6 +1300,42 @@ class H(BaseHTTPRequestHandler):
                 drive["r"] = max(-140, min(140, int(float(q.get("r", ["0"])[0]))))
                 drive["t"] = time.time()
             self._send(200, json.dumps({"l": drive["l"], "r": drive["r"]}).encode())
+        elif u.path == "/jog_fast":
+            try:
+                j = int(float(q.get("j", ["0"])[0]))
+                s = max(-60, min(60, int(float(q.get("s", ["0"])[0]))))
+            except ValueError:
+                self._send(400, b'{"error":"bad"}')
+                return
+            b = sdk.get("bot")
+            ok = False
+            if b is not None:
+                try:
+                    b.turn_servo_speed(j, s); ok = True
+                except Exception:
+                    ok = False
+            self._send(200, json.dumps({"j": j, "s": s, "immediate": ok}).encode())
+        elif u.path == "/drive_fast":
+            try:
+                L = max(-100, min(100, int(float(q.get("l", ["0"])[0]))))
+                R = max(-100, min(100, int(float(q.get("r", ["0"])[0]))))
+            except ValueError:
+                self._send(400, b'{"error":"bad"}')
+                return
+            b = sdk.get("bot"); ok = False
+            if b is not None:
+                try:
+                    for m in DRIVE_MOTORS["l"]:
+                        b.turn_motor_speed(m, int(L * DRIVE_INVERT["l"]))
+                    for m in DRIVE_MOTORS["r"]:
+                        b.turn_motor_speed(m, int(R * DRIVE_INVERT["r"]))
+                    ok = True
+                except Exception:
+                    ok = False
+            with lock:
+                drive["l"], drive["r"] = L, R
+                drive["t"] = time.time()
+            self._send(200, json.dumps({"l": L, "r": R, "immediate": ok}).encode())
         elif u.path == "/jog":
             try:
                 j = int(float(q.get("j", ["0"])[0]))

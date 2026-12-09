@@ -127,12 +127,12 @@ const jogHeld={};                 /* joint id -> interval while a key is held */
 const JOGKEY={a:[61,20], d:[61,-20], q:[62,22], e:[62,-22]};   // a/d spin the base
 function startJog(j,s){
   stopJog(j, true);
-  jogHeld[j]=setInterval(()=>fetch(`/jog?j=${j}&s=${s}`).catch(()=>{}),150);
-  fetch(`/jog?j=${j}&s=${s}`).catch(()=>{});
+  jogHeld[j]=setInterval(()=>fetch(`/jog_fast?j=${j}&s=${s}`).catch(()=>{}),120);
+  fetch(`/jog_fast?j=${j}&s=${s}`).catch(()=>{});
 }
 function stopJog(j,silent){
   if(jogHeld[j]){ clearInterval(jogHeld[j]); delete jogHeld[j]; }
-  if(!silent) fetch(`/jog?j=${j}&s=0`).catch(()=>{});
+  if(!silent) fetch(`/jog_fast?j=${j}&s=0`).catch(()=>{});
 }
 
 function send(cmd){ fetch('/'+cmd).catch(()=>{}); }
@@ -144,7 +144,7 @@ function sendDrive(){
   if(held.left){L-=base;R-=base}
   if(held.right){L+=base;R+=base}
   l=L; r=R;
-  fetch(`/drive?l=${L}&r=${R}`).catch(()=>{});
+  fetch(`/drive_fast?l=${L}&r=${R}`).catch(()=>{});
 }
 const KEYMAP={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right'};
 document.addEventListener('keydown',e=>{
