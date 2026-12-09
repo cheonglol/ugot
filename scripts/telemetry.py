@@ -60,7 +60,7 @@ clamp = {"cmd": None, "status": None}      # "close" or "open", applied by the p
 tts = {"text": None, "voice": 0}            # typed speech, spoken by the poller
 listen = {"req": 0, "done": 0, "text": None, "t": 0.0, "on": False}   # ASR only, muted by default
 _volume = {"v": None}
-_cam_state = None
+cam_state = {"s": None}
 batt = {"v": None, "chg": False, "t": 0.0}   # polled every 2 s
 lift = {"cmd": None}                        # requested motor angle delta for the shell
 flex = {"targets": None, "tid": 0}           # smooth arm interpolation between poses
@@ -128,33 +128,35 @@ def poller():
     except Exception:
         pass
 
+    state = {"t": 0.0}
+    tick = 0
     with open(LOGPATH, "w") as f:
         while True:
             if time.time() - last_refresh > REFRESH:
                 devices = discover(bot)
                 last_refresh = time.time()
 
-            # camera. The SDK prints "No camera data received" on every empty
-            # read, which floods the log; swallow it and report once on change.
-            global _cam_state
-            try:
-                import contextlib, io as _io
-                with contextlib.redirect_stdout(_io.StringIO()):
-                    frame = bot.read_camera_data()
-                if frame:
-                    if _cam_state != "ok":
-                        _cam_state = "ok"
-                        print("camera: frames")
-                    with lock:
-                        jpeg["bytes"] = frame
-                        jpeg["t"] = time.time()
-                elif _cam_state != "empty":
-                    _cam_state = "empty"
-                    print("camera: no frames from the robot")
-            except Exception as e:
-                if _cam_state != "err":
-                    _cam_state = "err"
-                    print("camera error:", str(e)[:60])
+            if tick % 3 == 0:
+                # Camera. The SDK prints "No camera data received" on every empty
+                # read, which floods the log; swallow it, report once on change.
+                try:
+                    import contextlib, io as _io
+                    with contextlib.redirect_stdout(_io.StringIO()):
+                        frame = bot.read_camera_data()
+                    if frame:
+                        if cam_state["s"] != "ok":
+                            cam_state["s"] = "ok"
+                            print("camera: frames")
+                        with lock:
+                            jpeg["bytes"] = frame
+                            jpeg["t"] = time.time()
+                    elif cam_state["s"] != "empty":
+                        cam_state["s"] = "empty"
+                        print("camera: no frames from the robot")
+                except Exception as e:
+                    if cam_state["s"] != "err":
+                        cam_state["s"] = "err"
+                        print("camera error:", str(e)[:60])
 
             # battery, every 2 s; the reading barely changes and the call is not free
             if time.time() - batt["t"] > 2.0:
@@ -167,12 +169,12 @@ def poller():
                 batt["t"] = time.time()
                 v = batt["v"]
                 if v is not None:
-                    state = "chg" if batt["chg"] else "dis"
-                    if charge_cycle["state"] != state:
-                        charge_cycle["state"] = state
+                    chg_state = "chg" if batt["chg"] else "dis"
+                    if charge_cycle["state"] != chg_state:
+                        charge_cycle["state"] = chg_state
                         announced.clear()
                     say = None
-                    if state == "chg":
+                    if chg_state == "chg":
                         for thr in (30, 80, 100):
                             if v >= thr and thr not in announced:
                                 announced.add(thr)
@@ -187,15 +189,23 @@ def poller():
                             tts["voice"] = 0
                         print("battery announce:", v, "%", say)
 
-            rec = {"t": now(), "batt": batt["v"], "chg": batt["chg"]}
-            try:
-                g = bot.read_gyro_data()
-                rec["pitch"] = round(float(g[0]), 2)
-                rec["roll"] = round(float(g[1]), 2)
-                rec["yaw"] = round(float(g[2]), 2)
-            except Exception:
-                pass
-            sids = sorted(devices["servo"])
+            tick += 1
+            rec = dict(state)
+            rec["t"] = now()
+            rec["batt"] = batt["v"]
+            rec["chg"] = batt["chg"]
+            # gyro and servo angles every other tick; the rest less often. The
+            # command path below runs on every tick, so control rate is no longer
+            # tied to how long a full sensor sweep takes.
+            if tick % 2 == 0:
+                try:
+                    g = bot.read_gyro_data()
+                    rec["pitch"] = round(float(g[0]), 2)
+                    rec["roll"] = round(float(g[1]), 2)
+                    rec["yaw"] = round(float(g[2]), 2)
+                except Exception:
+                    pass
+            sids = sorted(devices["servo"]) if tick % 2 == 0 else []
             if sids:
                 try:
                     ang = bot.read_servo_angle(sids)
@@ -206,14 +216,14 @@ def poller():
                         rec["serr"] = "empty response %r" % (ang,)
                 except Exception as e:
                     rec["serr"] = str(e)[:120]
-            for mid in (21, 31):
+            for mid in ((21, 31) if tick % 6 == 0 else ()):
                 try:
                     ma = bot.read_motor_angle(mid)
                     if str(mid) in ma:
                         rec["a%d" % mid] = ma[str(mid)]
                 except Exception:
                     pass
-            mids = sorted(devices["motor"])
+            mids = sorted(devices["motor"]) if tick % 6 == 0 else []
             if mids:
                 try:
                     spd = bot.read_motor_speed(mids)
@@ -222,7 +232,7 @@ def poller():
                             rec["m%d" % m] = spd[str(m)]
                 except Exception:
                     pass
-            for d in sorted(devices["distance"]):
+            for d in (sorted(devices["distance"]) if tick % 6 == 0 else []):
                 try:
                     rec["d%d" % d] = bot.read_distance_data(d)
                 except Exception:
@@ -459,7 +469,8 @@ def poller():
                 buf.append(rec)
             f.write(json.dumps(rec) + "\n")
             f.flush()
-            time.sleep(1.0 / RATE)
+            state = rec
+            time.sleep(0.03)
 
 
 PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>UGOT drive</title>
@@ -855,7 +866,7 @@ class H(BaseHTTPRequestHandler):
                         self.wfile.write(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
                                          + str(len(data)).encode() + b"\r\n\r\n" + data + b"\r\n")
                         self.wfile.flush()
-                    time.sleep(1.0 / RATE)
+                    time.sleep(0.1)
             except (BrokenPipeError, ConnectionResetError):
                 pass
         elif u.path == "/say":
