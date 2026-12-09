@@ -703,6 +703,7 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>UGOT drive</ti
       <span style="color:#666;align-self:center">spin 1 s</span>
     </div>
     <div class="row"><span><kbd>arrows</kbd> or WASD. Release to stop.</span></div>
+    <div id="acts"></div>
   </div>
 <div class="row" id="stat">waiting...</div>
 <div id="panels"></div>
@@ -779,6 +780,32 @@ function armAll(dir,on){
   const spd=+document.getElementById('spd').value;
   ARM_ALL.forEach(id=>setJog(id,on,dir*Math.min(22,spd)));
 }
+/* one click, one bounded move - no key holding, no runaway */
+const ACTIONS=[
+  ['neutral','/neutral'], ['pickup','/flex?to=pickup'], ['extended','/flex?to=extended'],
+  ['hold','/hold'], ['quiet','/quiet']
+];
+const NUDGE={61:'neck',62:'bicep',63:'forearm',64:'wrist',21:'tilt L',51:'tilt R'};
+function buildActs(){
+  const h=document.getElementById('acts');
+  if(!h) return;
+  h.innerHTML='<div class="ptitle" style="margin-top:10px">actions</div>'+
+    '<div class="row">'+ACTIONS.map(([n,u])=>`<button class="chip act" data-url="${u}">${n}</button>`).join('')+'</div>'+
+    '<div class="ptitle" style="margin-top:8px">nudge 5&deg;</div>'+
+    Object.entries(NUDGE).map(([id,name])=>
+      `<div class="row" style="margin-top:2px"><span style="min-width:58px;color:#bbb">${name}</span>
+        <button class="chip nud" data-j="${id}" data-d="-5">-</button>
+        <button class="chip nud" data-j="${id}" data-d="5">+</button></div>`).join('');
+  h.querySelectorAll('.act').forEach(b=>b.onclick=()=>{
+    fetch(b.dataset.url).catch(()=>{});
+    document.getElementById('heard').textContent=b.textContent;
+  });
+  h.querySelectorAll('.nud').forEach(b=>b.onclick=()=>{
+    fetch(`/nudge?j=${b.dataset.j}&d=${b.dataset.d}`).catch(()=>{});
+    document.getElementById('heard').textContent='nudge s'+b.dataset.j+' '+b.dataset.d+'\u00b0';
+  });
+}
+buildActs();
 document.getElementById('pickupBtn').onclick=()=>{
   fetch('/flex?to=pickup').catch(()=>{});
   document.getElementById('heard').textContent='arm -> pickup';
