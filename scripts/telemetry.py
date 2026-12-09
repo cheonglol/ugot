@@ -256,7 +256,9 @@ def poller():
                 # robot today. The wheelleg_* form calls are accepted and ignored
                 # until a model is selected on the robot's own screen.
                 L, R = want
-                ddt = 1.0 / RATE
+                now_d = time.time()
+                ddt = min(0.5, max(0.005, now_d - drive.get("tt", now_d)))
+                drive["tt"] = now_d
                 vl, vr = drive["v"]
                 vl += max(-DRIVE_ACCEL * ddt, min(DRIVE_ACCEL * ddt, L - vl))
                 vr += max(-DRIVE_ACCEL * ddt, min(DRIVE_ACCEL * ddt, R - vr))
@@ -815,21 +817,31 @@ function buildBind(){
     if(v.length){ bind.push({ids:v,key:'',dir:1,speed:30}); saveBind(); buildBind(); }
   };
 }
-function setJog(id,on,speed){
-  jogHeld[id]=on?speed:0;
-  fetch(`/jog?j=${id}&s=${jogHeld[id]}`).catch(()=>{});
+const pressed=new Set();
+function sendJog(id,speed){
+  jogHeld[id]=speed;
+  fetch(`/jog?j=${id}&s=${speed}`).catch(()=>{});
 }
-const motorHeld={};   /* motor id -> speed, while a key is held */
-/* roll tilt: the two front-wheel arms are mirrored, so they take opposite signs */
+/* One command per joint: several held keys are summed, never sent in turn.
+   Pressing q and e together therefore stands still instead of alternating. */
+function recompute(){
+  const net={};
+  bind.forEach(b=>{
+    if(!b.key || !pressed.has(b.key)) return;
+    if(b.home||b.clamp||b.flex||b.tilt||b.motors) return;
+    (b.ids||[]).forEach(id=>{ net[id]=(net[id]||0)+b.dir*b.speed; });
+  });
+  Object.keys(net).forEach(id=>sendJog(id, net[id]));
+  Object.keys(jogHeld).forEach(id=>{ if(!(id in net)) sendJog(id,0); });
+}
+const motorHeld={};
 const TILT=[21,51];
 let tiltTimer=null;
 function tiltRun(speed){
   if(tiltTimer){ clearInterval(tiltTimer); tiltTimer=null; }
   const send=()=>{ TILT.forEach((j,i)=>fetch(`/jog?j=${j}&s=${i?-speed:speed}`).catch(()=>{})); };
   if(!speed){ TILT.forEach(j=>fetch(`/jog?j=${j}&s=0`).catch(()=>{})); return; }
-  // one press = one short nudge, so a held key cannot walk past the ceiling
-  let n=0;
-  send();
+  let n=0; send();
   tiltTimer=setInterval(()=>{ send(); if(++n>=2){ clearInterval(tiltTimer); tiltTimer=null;
     TILT.forEach(j=>fetch(`/jog?j=${j}&s=0`).catch(()=>{})); } },150);
 }
@@ -840,34 +852,31 @@ function setMotorLogin(m,speed){
 document.addEventListener('keydown',e=>{
   const tag=(e.target.tagName||'').toUpperCase();
   if(tag==='INPUT'||tag==='SELECT'||tag==='TEXTAREA') return;
-  if(listening!==null){
-    e.preventDefault(); bind[listening].key=e.key; listening=null; saveBind(); buildBind(); return;
-  }
+  if(listening!==null){ e.preventDefault(); bind[listening].key=e.key; listening=null; saveBind(); buildBind(); return; }
+  const once=[];
   bind.forEach(b=>{
     if(b.key && b.key===e.key){
       e.preventDefault();
-      if(b.home){ fetch('/neutral').catch(()=>{}); return; }
-      if(b.clamp){ fetch(`/clamp?state=${b.clamp}`).catch(()=>{}); return; }
-      if(b.flex){ fetch(`/flex?to=${b.flex}`).catch(()=>{}); return; }
-      if(b.tilt){ tiltRun(b.dir*b.speed); return; }
-      if(b.motors){ b.motors.forEach(m=>setMotorLogin(m,b.dir*b.speed)); return; }
-      b.ids.forEach(id=>setJog(id,true,b.dir*b.speed));
+      if(b.home||b.clamp||b.flex||b.tilt||b.motors) once.push(b);
+      else pressed.add(e.key);
     }
   });
+  once.forEach(b=>{
+    if(b.home) fetch('/neutral').catch(()=>{});
+    if(b.clamp) fetch(`/clamp?state=${b.clamp}`).catch(()=>{});
+    if(b.flex) fetch(`/flex?to=${b.flex}`).catch(()=>{});
+    if(b.tilt) tiltRun(b.dir*b.speed);
+    if(b.motors) b.motors.forEach(m=>setMotorLogin(m,b.dir*b.speed));
+  });
+  if(!once.length) recompute(); else recompute();
 });
 document.addEventListener('keyup',e=>{
   const tag=(e.target.tagName||'').toUpperCase();
   if(tag==='INPUT'||tag==='SELECT'||tag==='TEXTAREA') return;
-  bind.forEach(b=>{
-    if(b.key && b.key===e.key && !b.home && !b.clamp){
-      e.preventDefault();
-      if(b.tilt){ return; }
-      if(b.flex){ return; }
-      if(b.motors){ b.motors.forEach(m=>setMotorLogin(m,0)); }
-      else { b.ids.forEach(id=>setJog(id,false,0)); }
-    }
-  });
+  pressed.delete(e.key);
+  recompute();
 });
+window.addEventListener('blur',()=>{ pressed.clear(); recompute(); });
 setInterval(()=>{
   Object.keys(jogHeld).forEach(id=>{
     if(jogHeld[id]) fetch(`/jog?j=${id}&s=${jogHeld[id]}`).catch(()=>{});
