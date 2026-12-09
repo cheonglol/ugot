@@ -73,6 +73,21 @@ hold_req = {"on": False}                     # lock the joints so they stop sagg
 nudge = {}                                   # joint id -> target angle for fine trim
 watch = {}                                   # joint/motor id -> (commanded_at, angle_at_command)
 liftp = {"p": 0.0, "ts": 0.0}                # 0 = pickup, 1 = extended; W/S walk this
+pose_cache = {"mtime": 0.0, "data": None}
+
+
+def load_flex_poses():
+    """Cached: the file is tiny but opening it every tick is not free."""
+    path = os.path.join(HERE, "poses", "flex.json")
+    try:
+        m = os.path.getmtime(path)
+        if pose_cache["data"] is None or m != pose_cache["mtime"]:
+            with open(path) as fh:
+                pose_cache["data"] = json.load(fh)
+            pose_cache["mtime"] = m
+        return pose_cache["data"]
+    except Exception:
+        return None
 roll_guard = {"last": 0.0, "max": None}      # previous roll, and the captured ceiling
 try:
     with open(os.path.join(HERE, "poses", "tilt.json")) as _tf:
@@ -155,7 +170,7 @@ def _poller_session():
                 devices = discover(bot)
                 last_refresh = time.time()
 
-            if reading and slot == 3:
+            if reading and slot == 3 and tick % 3 == 0:
                 # Camera. The SDK prints "No camera data received" on every empty
                 # read, which floods the log; swallow it, report once on change.
                 try:
@@ -428,13 +443,14 @@ def _poller_session():
             # works - the bicep cannot rise alone, the forearm must give.
             if time.time() - liftp["ts"] < 1.0:
                 try:
-                    with open(os.path.join(HERE, "poses", "flex.json")) as fh:
-                        poses = json.load(fh)
+                    poses = load_flex_poses()
+                    if not poses:
+                        raise RuntimeError("no poses")
                     a, b = poses["pickup"], poses["extended"]
                     pr = max(0.0, min(1.0, liftp["p"]))
                     tgt = {}
                     for k in a:
-                        if k in b:
+                        if k in b and int(k) in (62, 63, 64):   # not the base
                             tgt[int(k)] = float(a[k]) + (float(b[k]) - float(a[k])) * pr
                     with lock:
                         flex["targets"] = tgt
@@ -475,9 +491,9 @@ def _poller_session():
                             pass
                         continue
                     done = False
-                    sp = int(max(-16, min(16, err * 1.2)))
-                    if abs(sp) < 10:
-                        sp = 10 if sp > 0 else -10
+                    sp = int(max(-60, min(60, err * 3.0)))
+                    if abs(sp) < 14:
+                        sp = 14 if sp > 0 else -14
                     try:
                         bot.turn_servo_speed(int(j), sp)
                     except Exception:
@@ -667,8 +683,9 @@ def _poller_session():
                 roll_guard["last"] = rec["roll"]
             with lock:
                 buf.append(rec)
-            f.write(json.dumps(rec) + "\n")
-            f.flush()
+            if tick % 20 == 0:            # batch the log: a flush per tick costs ~ms
+                f.write(json.dumps(rec) + "\n")
+                f.flush()
             state = rec
             # A dead channel returns empty replies instead of raising, so nothing
             # would ever reconnect. If the robot has said nothing for five
@@ -811,6 +828,27 @@ class H(BaseHTTPRequestHandler):
                 liftp["ts"] = time.time()
                 pos = liftp["p"]
             self._send(200, json.dumps({"progress": round(pos, 3)}).encode())
+        elif u.path == "/armjog":
+            stop = (q.get("stop") or ["0"])[0] == "1"
+            try:
+                s = float(q.get("s", ["28"])[0])
+            except ValueError:
+                s = 28.0
+            sign = 1.0 if (q.get("dir") or ["extend"])[0] == "extend" else -1.0
+            # bicep and forearm only: the wrist is the vice and must not move
+            speeds = {62: -sign * s, 63: sign * s * 0.6}
+            now_t = time.time()
+            with lock:
+                flex["targets"] = None     # take the joint away from the flex controller
+                for j, v in speeds.items():
+                    d = jog.setdefault(j, {"target": 0, "ts": 0.0, "v": 0.0, "sent": 0, "chg": 0.0})
+                    d["target"] = 0 if stop else int(v)
+                    d["ts"] = now_t
+                    d["chg"] = now_t
+                    if stop:
+                        d["v"] = 0.0
+            self._send(200, json.dumps({"dir": "stop" if stop else ("extend" if sign > 0 else "fold"),
+                                        "speeds": {str(k): int(v) for k, v in speeds.items()}}).encode())
         elif u.path == "/capture":
             name = (q.get("name") or ["pose"])[0].replace("/", "_")[:24]
             s = {}

@@ -62,7 +62,7 @@
 const PORT=location.port||8765;
 let held={}, l=0, r=0, polls=0, data=null;
 const jogHeld={};                 /* joint id -> interval while a key is held */
-const JOGKEY={a:[62,10], d:[62,-10], q:[61,10], e:[61,-10]};
+const JOGKEY={a:[62,22], d:[62,-22], q:[61,20], e:[61,-20]};
 function startJog(j,s){
   stopJog(j, true);
   jogHeld[j]=setInterval(()=>fetch(`/jog?j=${j}&s=${s}`).catch(()=>{}),150);
@@ -97,20 +97,26 @@ document.addEventListener('keydown',e=>{
   else if(k==='shift'){ startJog(64, 10); }                               // shift: aim the vice
   else if(k==='control'){ startJog(64, -10); }                            // ctrl: aim the other way
   else if(k==='['){ tilt(1); } else if(k===']'){ tilt(-1); }
-  else if(k==='w'){ armStep(0.08); }
-  else if(k==='s'){ armStep(-0.08); }
+  else if(k==='w'){ armHold('extend'); }
+  else if(k==='s'){ armHold('fold'); }
   else if(JOGKEY[k]){ const [j,s]=JOGKEY[k]; startJog(j,s); }
 });
 let armTimer=null;
-function armStep(d){
+/* W/S: the three arm joints jog together, straight away - same path as the arrows */
+function armHold(dir){
   if(armTimer) clearInterval(armTimer);
-  armTimer=setInterval(()=>fetch('/arm?d='+d).catch(()=>{}),180);
-  fetch('/arm?d='+d).catch(()=>{});
-  document.getElementById('heard').textContent = d>0 ? 'arm up' : 'arm down';
+  const url='/armjog?dir='+dir+'&s=30';
+  armTimer=setInterval(()=>fetch(url).catch(()=>{}),120);
+  fetch(url).catch(()=>{});
+  document.getElementById('heard').textContent='arm '+dir;
+}
+function armStop(){
+  if(armTimer){ clearInterval(armTimer); armTimer=null; }
+  fetch('/armjog?stop=1').catch(()=>{});
 }
 document.addEventListener('keyup',e=>{
   const kk=e.key.toLowerCase();
-  if(kk==='w'||kk==='s'){ if(armTimer){ clearInterval(armTimer); armTimer=null; } }
+  if(kk==='w'||kk==='s'){ armStop(); }
   else {
   const m=KEYMAP[e.key];
   if(m){ held[m]=false; sendDrive(); return; }
