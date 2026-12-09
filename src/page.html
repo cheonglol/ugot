@@ -236,8 +236,8 @@ function drawArm(){
   const rad=d=>d*Math.PI/180;
   const L1=100, L2=84, L3=44;
   const A1=rad(bicep+OB+rot)*(flip?-1:1);
-  const A2=A1+rad(fore+OF-90)*(flip?-1:1);
-  const A3=A2+rad(wrist+OW)*(flip?-1:1);
+  const A2=A1-rad(fore+OF-90)*(flip?-1:1);   // elbow folds the other way on this arm
+  const A3=A2-rad(wrist+OW)*(flip?-1:1);
   const x1=Math.sin(A1)*L1*mir, y1=-Math.cos(A1)*L1;
   const x2=x1+Math.sin(A2)*L2*mir, y2=y1-Math.cos(A2)*L2;
   const x3=x2+Math.sin(A3)*L3*mir, y3=y2-Math.cos(A3)*L3;
