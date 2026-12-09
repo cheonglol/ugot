@@ -61,6 +61,15 @@ listen = {"req": 0, "done": 0, "text": None, "t": 0.0, "on": False}   # ASR only
 _volume = {"v": None}
 batt = {"v": None, "chg": False, "t": 0.0}   # polled every 2 s
 lift = {"cmd": None}                        # requested motor angle delta for the shell
+announced = set()   # battery thresholds already spoken this charge cycle
+charge_cycle = {"state": None}
+
+BATT_LINES = {
+    30:  "Battery at thirty percent.",
+    80:  "Battery at eighty percent.",
+    100: "Battery full. You can unplug me.",
+}
+LOW_LINE = "Battery low, thirty percent. Charge me soon."
 
 # Arm motion shaping. A servo that is idle ramps up instead of snapping to full
 # speed; a joint already moving fast ignores a sudden reversal that arrives
@@ -141,6 +150,27 @@ def poller():
                 except Exception:
                     pass
                 batt["t"] = time.time()
+                v = batt["v"]
+                if v is not None:
+                    state = "chg" if batt["chg"] else "dis"
+                    if charge_cycle["state"] != state:
+                        charge_cycle["state"] = state
+                        announced.clear()
+                    say = None
+                    if state == "chg":
+                        for thr in (30, 80, 100):
+                            if v >= thr and thr not in announced:
+                                announced.add(thr)
+                                say = BATT_LINES[thr]
+                    else:
+                        if v <= 30 and "low" not in announced:
+                            announced.add("low")
+                            say = LOW_LINE
+                    if say:
+                        with lock:
+                            tts["text"] = say
+                            tts["voice"] = 0
+                        print("battery announce:", v, "%", say)
 
             rec = {"t": now(), "batt": batt["v"], "chg": batt["chg"]}
             try:
