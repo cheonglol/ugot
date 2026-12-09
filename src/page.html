@@ -58,10 +58,6 @@
     </div>
     <div class="ptitle">nudge 5&deg;</div>
     <div id="nudges"></div>
-    <div class="row" id="keybar" style="margin-top:8px"></div>
-    <div class="ptitle">keys</div>
-    <div class="k">arrows drive &middot; w/s arm lift &middot; a/d bicep &middot; q/e neck<br>
-      [ ] tilt &middot; space grip &middot; alt release &middot; shift/ctrl aim vice &middot; n neutral</div>
   </div>
   <!-- right: graphs -->
   <div class="col" id="right"><div id="graphs"></div>
@@ -226,7 +222,7 @@ document.getElementById('listenbtn').onclick=()=>{ fetch('/listen').catch(()=>{}
     document.getElementById('heard').textContent=id;
   };
 });
-const NUDGE={21:'tilt L',51:'tilt R',61:'neck',62:'bicep',63:'forearm',64:'wrist'};
+const NUDGE={21:'tilt L  [ ]',51:'tilt R  [ ]',61:'neck  a / d',62:'bicep  q / e',63:'forearm  w / s',64:'wrist  shift / ctrl'};
 document.getElementById('nudges').innerHTML=Object.entries(NUDGE).map(([id,name])=>
   `<div class="row"><span class="k" style="min-width:56px">${name}</span>
    <button data-j="${id}" data-d="-5">-</button><button data-j="${id}" data-d="5">+</button></div>`).join('');
