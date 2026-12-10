@@ -297,12 +297,16 @@ class H(BaseHTTPRequestHandler):
         elif u.path == "/armjog":
             stop = (q.get("stop") or ["0"])[0] == "1"
             try:
-                s = float(q.get("s", ["28"])[0])
+                s = max(10.0, min(20.0, float(q.get("s", ["16"])[0])))
             except ValueError:
-                s = 28.0
+                s = 16.0
             sign = 1.0 if (q.get("dir") or ["extend"])[0] == "extend" else -1.0
+            # Measured pairing on this arm: bicep positive raises the arm and the
+            # forearm has to give in the opposite direction. The signs used to be
+            # the other way round, so "extend" pushed into the folded stops and
+            # "fold" threw the arm 130 degrees in a second.
             # bicep and forearm only: the wrist is the vice and must not move
-            speeds = {C.J_BICEP: -sign * s, C.J_FOREARM: sign * s * 0.6}
+            speeds = {C.J_BICEP: sign * s, C.J_FOREARM: -sign * s * 0.6}
             now_t = time.time()
             with lock:
                 flex["targets"] = None     # take the joint away from the flex controller
@@ -387,7 +391,7 @@ class H(BaseHTTPRequestHandler):
                     if cur is not None:
                         travel = max(travel, abs(a - cur))
                 grab["T"] = max(0.35, min(3.0, travel / 70.0))
-                grab["cap"] = 50
+                grab["cap"] = 24
                 flex["targets"] = None
             self._send(200, json.dumps({"targets": {str(k): v for k, v in tgt.items()},
                                         "secs": round(grab["T"], 2)}).encode())

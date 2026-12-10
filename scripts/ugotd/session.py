@@ -47,6 +47,11 @@ def _poller_session():
     else:
         devices_error["n"] += 1
     last_refresh = time.time()
+    # A servo that has never been commanded is limp and free-sails: measured, the
+    # forearm swings 75 deg when only the bicep is driven. One stop command each
+    # at session start makes every joint hold, so only a real command moves it.
+    for j in sorted(devices.get("servo", ())):
+        act.servo(int(j), 0)
     try:
         bot.open_camera()
     except Exception:
@@ -67,6 +72,14 @@ def _poller_session():
                 expired = [j for j, (v, ts) in held.items() if now_l - ts >= HOLD_MAX]
                 for j in expired:
                     held.pop(j, None)
+            # Hold every joint that is not being driven. A servo left with no
+            # command free-sails: measured, the forearm swung 75 deg when only
+            # the bicep was driven, because the read that followed cancelled its
+            # last stop. Announcing 0 every tick keeps idle joints held, and a
+            # controller that wants motion calls after this and wins.
+            for j in sorted(devices.get("servo", ())):
+                act.servo(int(j), 0)
+
             # A held joint states its speed every tick. The bus expires the
             # intent when the ticks stop, so a lost release cannot run away.
             for j, v in latch:
@@ -550,7 +563,7 @@ def _poller_session():
                         continue
                     seen += 1
                     err = tgt - cur
-                    if abs(err) <= 3.0:
+                    if abs(err) <= 5.0:
                         try:
                             act.servo(int(j), 0)
                             act.stop_servo(int(j))
@@ -558,13 +571,9 @@ def _poller_session():
                             pass
                         continue
                     done = False
-                    sp = int(max(-TUNE['flex_cap'], min(TUNE['flex_cap'], err * TUNE['flex_gain'])))
-                    if abs(sp) < 14:
-                        sp = 14 if sp > 0 else -14
-                    try:
-                        act.servo(int(j), sp)
-                    except Exception:
-                        pass
+                    # same rule as the goal loop: low fixed speed, deadband
+                    sp = 12 if abs(err) > 18 else 9
+                    act.servo(int(j), sp if err > 0 else -sp)
                 if done and seen == len(fl["targets"]):
                     with lock:
                         flex["targets"] = None
@@ -689,22 +698,20 @@ def _poller_session():
                         pending.pop(0)
                 else:
                     err = tgt - cur
-                    if abs(err) <= 3.0 or goal.get("settle", 0) > 40:
+                    # Speed proportional to the error swings past the target and
+                    # back, because angles only arrive five times a second. A low
+                    # fixed speed with a deadband converges without hunting.
+                    if abs(err) <= 5.0 or goal.get("settle", 0) > 200:
                         with lock:
                             pending.pop(0)
                             goal["settle"] = 0
-                        try:
-                            act.servo(int(j), 0)
-                            act.stop_servo(int(j))
-                        except Exception:
-                            pass
+                        act.servo(int(j), 0)
+                        act.stop_servo(int(j))
                     else:
                         with lock:
                             goal["settle"] = goal.get("settle", 0) + 1
-                        speed = int(max(-28, min(28, err * 1.2)))
-                        if abs(speed) < 14:
-                            speed = 14 if speed > 0 else -14
-                        act.servo(j, speed)   # the next tick re-decides, no sleep
+                        speed = 12 if abs(err) > 18 else 9
+                        act.servo(j, speed if err > 0 else -speed)
 
             act.flush(bot)
             rec["cmd"] = act.snapshot()
