@@ -702,7 +702,9 @@ class H(BaseHTTPRequestHandler):
                                    "devices_error": devices_error["n"],
                                    "hits": dict(hits),
                                    "held": {str(k): v[0] for k, v in held.items()},
-                                   "drive": [drive["l"], drive["r"]]},
+                                   "drive": [drive["l"], drive["r"]],
+                                   "cam_age": round(time.time() - jpeg["t"], 2) if jpeg["t"] else None,
+                                   "cam_n": jpeg.get("n", 0)},
                            "devices": {k: sorted(v) for k, v in devices.items()},
                            "cam_t": round(jpeg["t"], 2), "tune": dict(TUNE),
                            "vice": clamp.get("status")}

@@ -10,6 +10,16 @@
   let say = '', heard = 'mic muted'
   const BUILD = '__BUILD__'
 
+  // The camera is an MJPEG stream: one long response. If it breaks, the <img>
+  // fires error and would stay on a still frame for ever. Reconnect instead.
+  let camTick = 0
+  let camSrc = '/stream'
+  function camRetry() {
+    setTimeout(() => { camSrc = '/stream?t=' + Date.now() }, 800)
+  }
+  $: camAge = $data?.now?.cam_age
+  $: if (camAge != null && camAge > 3 && camTick++ % 10 === 0) camRetry()
+
   onMount(() => {
     loadConfig(); startPolling(300)
     const detach = attachKeys(() => $cfg?.joints)
@@ -29,7 +39,7 @@
 
 <div class="grid">
   <div class="col">
-    <img class="cam" src="/stream" alt="camera" on:error={e => { e.currentTarget.src = '/snap.jpg?' + Date.now() }}>
+    <img class="cam" src={camSrc} alt="camera" on:error={camRetry}>
     <div class="row"><span class="k">
       {#if s}pitch {s.pitch} roll {s.roll} batt {s.batt}%{:else}no data{/if}
     </span></div>

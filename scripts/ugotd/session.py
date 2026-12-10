@@ -80,22 +80,6 @@ def _poller_session():
                     devices_error["n"] += 1     # keep the last known list
                 last_refresh = time.time()
 
-            if tick % max(1, int(TUNE.get('cam_every', 20))) == 0:
-                _c0 = time.perf_counter()
-                try:
-                    with contextlib.redirect_stdout(io.StringIO()):
-                        frame = bot.read_camera_data()
-                    prof['cam'] = (time.perf_counter()-_c0)*1000
-                    if frame:
-                        if cam_state["s"] != "ok":
-                            cam_state["s"] = "ok"
-                            print("camera: frames")
-                        with lock:
-                            jpeg["bytes"] = frame
-                            jpeg["t"] = time.time()
-                except Exception:
-                    pass
-
             # vice state, every 2 s
             if time.time() - clamp.get("t", 0) > 2.0:
                 clamp["t"] = time.time()
@@ -690,7 +674,8 @@ def camera_loop():
                     with lock:
                         jpeg["bytes"] = frame
                         jpeg["t"] = time.time()
-                    time.sleep(0.1)
+                        jpeg["n"] = jpeg.get("n", 0) + 1
+                    time.sleep(0.05)
                 else:
                     time.sleep(0.05)
         except Exception as e:
