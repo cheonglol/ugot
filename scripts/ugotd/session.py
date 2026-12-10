@@ -26,7 +26,7 @@ from .state import stops, tiltroll, deadzone, dzcal, level, grab, offsets, liftp
 from .state import roll_guard, announced, charge_cycle, load_flex_poses, discover, drive_group
 from .state import now, BATT_LINES, LOW_LINE, log, sfx, SOUNDS, NOTES
 from .state import robot_audio, ROBOT_AUDIO_DIR, _apb, tstep, hold_at, reads, sdk
-from .state import last_sensor_read
+from .state import last_sensor_read, kick_at
 ARM_JOINTS = (62, 63)
 
 
@@ -953,7 +953,10 @@ def writer():
                 # pulsing it produced no movement at all. Slow is not available
                 # here; the joint either gets enough to move or it sits still.
                 for j, v in wants:
-                    act.servo(int(j), int(v))
+                    if now_w < kick_at.get(int(j), 0.0):
+                        act.servo(int(j), 100 if v > 0 else -100)   # break free
+                    else:
+                        act.servo(int(j), int(v))
             if now_w - dt <= DEADMAN and (dl or dr):
                 for m in drive_group("l"):
                     act.motor(m, int(dl * DRIVE_INVERT["l"]))

@@ -20,7 +20,7 @@ from .state import batt, lift, flex, hold_req, nudge, stops, tiltroll, deadzone,
 from .state import grab, offsets, liftp, pose_cache, roll_guard, fastlast, TUNE
 from .state import load_flex_poses, drive_group, now, CALIB_FILE, DRIVE_INVERT, clear_motion
 from .state import devices_error, hits, logs, log, sfx, SOUNDS, NOTES, ADDR
-from .state import robot_audio, ROBOT_AUDIO_DIR, tstep
+from .state import robot_audio, ROBOT_AUDIO_DIR, tstep, kick_at
 
 
 PAGE_FILE = os.path.join(HERE, "src", "page.html")
@@ -747,7 +747,13 @@ class H(BaseHTTPRequestHandler):
                 if s == 0:
                     held.pop(j, None)
                 else:
+                    was = held.get(j, (0, 0))[0]
                     held[j] = (s, time.time())
+                    if not was:
+                        # a servo holding the arm's weight takes ~150 ms to break
+                        # free. One strong burst at the start makes the press feel
+                        # immediate without making the whole move fast.
+                        kick_at[j] = time.time() + 0.12
                 jog.pop(j, None)          # latches bypass the jog ramp entirely
             self._send(200, json.dumps({"j": j, "s": s}).encode())
         elif u.path == "/latchdrive":

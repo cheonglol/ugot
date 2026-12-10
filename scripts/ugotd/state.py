@@ -97,6 +97,7 @@ sfx = {"kind": None, "name": None, "note": None, "beat": 0}
 ROBOT_AUDIO_DIR = "/userdata/ucode/audio"
 robot_audio = {"files": [], "t": 0.0}
 hold_at = {}                  # joint -> when it last had a hold written
+kick_at = {}                  # joint -> until when a startup kick is sent
 last_sensor_read = {"t": 0.0}  # when the servos were last read
 
 # a tilt step: pulse the fore-wheel arms, pause, measure, repeat. A continuous
