@@ -26,7 +26,7 @@ from .state import stops, tiltroll, deadzone, dzcal, level, grab, offsets, liftp
 from .state import roll_guard, announced, charge_cycle, load_flex_poses, discover, drive_group
 from .state import now, BATT_LINES, LOW_LINE, log, sfx, SOUNDS, NOTES
 from .state import robot_audio, ROBOT_AUDIO_DIR, _apb, tstep, hold_at, reads, sdk
-from .state import last_sensor_read, kick_at
+from .state import last_sensor_read, kick_at, cam_read_at
 ARM_JOINTS = (62, 63)
 
 
@@ -879,6 +879,20 @@ def _poller_session():
                             goal["settle"] = goal.get("settle", 0) + 1
                         speed = 12 if abs(err) > 18 else 9
                         act.servo(j, speed if err > 0 else -speed)
+
+            # Camera on the same client: 4 Hz when the machine is still, 1 Hz
+            # while it moves, because a frame read blocks the write path.
+            want_cam = 0.25 if not moving else 1.0
+            if time.time() - cam_read_at["t"] > want_cam:
+                frame = sen.read_camera(rb, t)
+                cam_read_at["t"] = time.time()
+                if frame:
+                    with lock:
+                        jpeg["bytes"] = frame
+                        jpeg["t"] = time.time()
+                        jpeg["n"] = jpeg.get("n", 0) + 1
+                    if cam_state["s"] != "ok":
+                        cam_state["s"] = "ok"
 
             rec["cmd"] = act.snapshot()      # the writer thread sends these
 

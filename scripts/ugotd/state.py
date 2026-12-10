@@ -99,6 +99,7 @@ robot_audio = {"files": [], "t": 0.0}
 hold_at = {}                  # joint -> when it last had a hold written
 kick_at = {}                  # joint -> until when a startup kick is sent
 last_sensor_read = {"t": 0.0}  # when the servos were last read
+cam_read_at = {"t": 0.0}       # when the camera frame was last taken
 
 # a tilt step: pulse the fore-wheel arms, pause, measure, repeat. A continuous
 # command overshoots because the arm coasts after it stops (measured: a 6 degree
