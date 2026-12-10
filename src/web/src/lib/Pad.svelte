@@ -10,7 +10,7 @@
     if (held.down) { L -= b; R += b }
     if (held.left) { L -= b; R -= b }
     if (held.right) { L += b; R += b }
-    fetch(`/drive_fast?l=${L}&r=${R}`).catch(() => {})
+    fetch(`/latchdrive?l=${L}&r=${R}`).catch(() => {})
     keyState.set({ ...held, speed })
   }
   function set(k, v) { held[k] = v; send() }

@@ -14,15 +14,15 @@ export function attachKeys(getJoints) {
     if (!j) return
     stop(name)
     const s = 20 * sign
-    fetch(`/jog_fast?j=${j}&s=${s}`).catch(() => {})
-    timers[name] = setInterval(() => fetch(`/jog_fast?j=${j}&s=${s}`).catch(() => {}), 120)
+    fetch(`/latch?j=${j}&s=${s}`).catch(() => {})
+    timers[name] = setInterval(() => fetch(`/latch?j=${j}&s=${s}`).catch(() => {}), 120)
   }
   function stop(name) {
     if (!timers[name]) return
     clearInterval(timers[name]); delete timers[name]
     const joint = HOLD[name]?.[0]
     const j = getJoints()?.[joint]
-    if (j) fetch(`/jog_fast?j=${j}&s=0`).catch(() => {})
+    if (j) fetch(`/latch?j=${j}&s=0`).catch(() => {})
   }
 
   function down(e) {

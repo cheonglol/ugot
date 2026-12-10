@@ -1462,7 +1462,7 @@ class H(BaseHTTPRequestHandler):
                 drive["r"] = max(-140, min(140, int(float(q.get("r", ["0"])[0]))))
                 drive["t"] = time.time()
             self._send(200, json.dumps({"l": drive["l"], "r": drive["r"]}).encode())
-        elif u.path == "/hold":
+        elif u.path == "/latch":
             j = int(float(q.get("j", ["0"])[0]))
             s = max(-60, min(60, int(float(q.get("s", ["0"])[0]))))
             with lock:
@@ -1472,7 +1472,7 @@ class H(BaseHTTPRequestHandler):
                     held[j] = (s, time.time())
                 jog.pop(j, None)          # latches bypass the jog ramp entirely
             self._send(200, json.dumps({"j": j, "s": s}).encode())
-        elif u.path == "/holddrive":
+        elif u.path == "/latchdrive":
             L = max(-100, min(100, int(float(q.get("l", ["0"])[0]))))
             R = max(-100, min(100, int(float(q.get("r", ["0"])[0]))))
             with lock:
