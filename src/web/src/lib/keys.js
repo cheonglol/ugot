@@ -2,7 +2,7 @@
 export function attachKeys(getJoints) {
   const timers = {}
   const HOLD = {
-    a: ['base', 1], d: ['base', -1],
+    a: ['base', -1], d: ['base', 1],
     q: ['bicep', 1], e: ['bicep', -1],
     w: ['forearm', 1], s: ['forearm', -1],
     Shift: ['wrist', 1], Control: ['wrist', -1]

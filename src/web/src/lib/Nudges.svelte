@@ -2,7 +2,7 @@
   import { cfg } from '../store.js'
   const ROWS = [
     { label: 'tilt', tilt: true, keys: [['[', 1], [']', -1]] },
-    { role: 'base',    label: 'neck',    keys: [['a', 1], ['d', -1]] },
+    { role: 'base',    label: 'neck',    keys: [['a', -1], ['d', 1]] },
     { role: 'bicep',   label: 'bicep',   keys: [['q', 1], ['e', -1]] },
     { role: 'forearm', label: 'forearm', keys: [['w', 1], ['s', -1]] },
     { role: 'wrist',   label: 'wrist',   keys: [['shift', 1], ['ctrl', -1]] }

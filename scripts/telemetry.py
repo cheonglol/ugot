@@ -72,6 +72,10 @@ cam_state = {"s": None}
 stop_event = threading.Event()
 sdk = {"bot": None}          # shared handle so HTTP can push a command immediately
 fastlast = {}                 # (joint, speed) -> monotonic time, to drop duplicate pushes
+cmdq = deque(maxlen=64)       # commands for the dedicated writer thread
+held = {}                     # joint -> (speed, since): a latch, not a heartbeat
+helddrive = {"l": 0, "r": 0, "since": 0.0}
+HOLD_MAX = 30.0               # a latch never outlives half a minute without release
 prof = {}                     # block -> milliseconds, printed every 40 ticks
 batt = {"v": None, "chg": False, "t": 0.0}   # polled every 2 s
 lift = {"cmd": None}                        # requested motor angle delta for the shell
@@ -199,6 +203,38 @@ def _poller_session():
             slot = (tick // 3) % 4
             reading = (tick % 3) == 0
             _t0 = time.perf_counter()
+            now_l = time.time()
+            with lock:
+                latch = [(j, v) for j, (v, ts) in held.items() if now_l - ts < HOLD_MAX]
+                expired = [j for j, (v, ts) in held.items() if now_l - ts >= HOLD_MAX]
+                for j in expired:
+                    held.pop(j, None)
+                hd = dict(helddrive)
+            try:
+                for j, v in latch:
+                    bot.turn_servo_speed(int(j), int(v))
+                if hd["l"] or hd["r"]:
+                    if now_l - hd["since"] < HOLD_MAX:
+                        for m in drive_group("l"):
+                            bot.turn_motor_speed(m, int(hd["l"] * DRIVE_INVERT["l"]))
+                        for m in drive_group("r"):
+                            bot.turn_motor_speed(m, int(hd["r"] * DRIVE_INVERT["r"]))
+                    else:
+                        with lock:
+                            helddrive["l"] = helddrive["r"] = 0
+            except Exception:
+                pass
+            with lock:
+                batch = list(cmdq); cmdq.clear()
+            for it in batch:
+                try:
+                    if it[0] == "servo":
+                        bot.turn_servo_speed(int(it[1]), int(it[2]))
+                    elif it[0] == "motor":
+                        for m in it[1]:
+                            bot.turn_motor_speed(int(m), int(it[2]))
+                except Exception:
+                    pass
             if time.time() - last_refresh > REFRESH:
                 devices = discover(bot)
                 last_refresh = time.time()
@@ -877,6 +913,36 @@ def camera_loop():
             stop_event.wait(2.0)
 
 
+def command_writer():
+    """Own connection: commands never wait behind a sensor read."""
+    while not stop_event.is_set():
+        try:
+            cb = ugot.UGOT()
+            cb.initialize(ADDR)
+            break
+        except Exception:
+            stop_event.wait(2.0)
+    else:
+        return
+    while not stop_event.is_set():
+        item = None
+        with lock:
+            if cmdq:
+                item = cmdq.popleft()
+        if item is None:
+            time.sleep(0.01)
+            continue
+        kind = item[0]
+        try:
+            if kind == "servo":
+                cb.turn_servo_speed(int(item[1]), int(item[2]))
+            elif kind == "motor":
+                for m in item[1]:
+                    cb.turn_motor_speed(int(m), int(item[2]))
+        except Exception:
+            pass
+
+
 def poller():
     """Runs the session; if it dies, start it again rather than leaving a dead server."""
     while not stop_event.is_set():
@@ -1396,6 +1462,24 @@ class H(BaseHTTPRequestHandler):
                 drive["r"] = max(-140, min(140, int(float(q.get("r", ["0"])[0]))))
                 drive["t"] = time.time()
             self._send(200, json.dumps({"l": drive["l"], "r": drive["r"]}).encode())
+        elif u.path == "/hold":
+            j = int(float(q.get("j", ["0"])[0]))
+            s = max(-60, min(60, int(float(q.get("s", ["0"])[0]))))
+            with lock:
+                if s == 0:
+                    held.pop(j, None)
+                else:
+                    held[j] = (s, time.time())
+                jog.pop(j, None)          # latches bypass the jog ramp entirely
+            self._send(200, json.dumps({"j": j, "s": s}).encode())
+        elif u.path == "/holddrive":
+            L = max(-100, min(100, int(float(q.get("l", ["0"])[0]))))
+            R = max(-100, min(100, int(float(q.get("r", ["0"])[0]))))
+            with lock:
+                helddrive["l"], helddrive["r"] = L, R
+                helddrive["since"] = time.time()
+                drive["l"], drive["r"] = L, R
+            self._send(200, json.dumps({"l": L, "r": R}).encode())
         elif u.path == "/jog_fast":
             try:
                 j = int(float(q.get("j", ["0"])[0]))
@@ -1420,14 +1504,9 @@ class H(BaseHTTPRequestHandler):
                 d["sent"] = s
                 if s == 0:
                     d["since"] = 0.0
-            b = sdk.get("bot")
-            ok = False
-            if b is not None:
-                try:
-                    b.turn_servo_speed(j, s); ok = True
-                except Exception:
-                    ok = False
-            self._send(200, json.dumps({"j": j, "s": s, "immediate": ok}).encode())
+            with lock:
+                cmdq.append(("servo", j, s))
+            self._send(200, json.dumps({"j": j, "s": s, "queued": True}).encode())
         elif u.path == "/drive_fast":
             try:
                 L = max(-100, min(100, int(float(q.get("l", ["0"])[0]))))
@@ -1441,16 +1520,11 @@ class H(BaseHTTPRequestHandler):
                 self._send(200, json.dumps({"l": L, "r": R, "throttled": True}).encode())
                 return
             fastlast[key] = now_m
-            b = sdk.get("bot"); ok = False
-            if b is not None:
-                try:
-                    for m in drive_group("l"):
-                        b.turn_motor_speed(m, int(L * DRIVE_INVERT["l"]))
-                    for m in drive_group("r"):
-                        b.turn_motor_speed(m, int(R * DRIVE_INVERT["r"]))
-                    ok = True
-                except Exception:
-                    ok = False
+            with lock:
+                cmdq.append(("motor", drive_group("l") + drive_group("r"), 0))
+            with lock:
+                cmdq.append(("motor", drive_group("l"), int(L * DRIVE_INVERT["l"])))
+                cmdq.append(("motor", drive_group("r"), int(R * DRIVE_INVERT["r"])))
             with lock:
                 drive["l"], drive["r"] = L, R
                 drive["t"] = time.time()
