@@ -108,6 +108,11 @@
   <button on:click={() => post('/zero?j=21').then(() => post('/zero?j=51'))}>zero tilt (flat)</button>
 </div>
 <div class="row">
+  <button on:click={() => post('/tilt?set=1')}>remember tilt up</button>
+  <button on:click={() => post('/tilt?to=up')}>tilt up</button>
+  <button on:click={() => post('/tilt?to=flat')}>tilt flat</button>
+</div>
+<div class="row">
   <button on:click={() => post('/threshold?set=1')}>set threshold here</button>
   <button on:click={() => post('/deadzone?set=1')}>deadzone end</button>
 </div>

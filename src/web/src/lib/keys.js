@@ -4,6 +4,7 @@ export function attachKeys(getJoints) {
   const HOLD = {
     a: ['base', 1], d: ['base', -1],
     q: ['bicep', 1], e: ['bicep', -1],
+    w: ['forearm', 1], s: ['forearm', -1],
     Shift: ['wrist', 1], Control: ['wrist', -1]
   }
   const isField = (t) => ['INPUT', 'SELECT', 'TEXTAREA'].includes((t?.tagName || '').toUpperCase())
@@ -27,14 +28,14 @@ export function attachKeys(getJoints) {
   function down(e) {
     if (isField(e.target)) return
     if (HOLD[e.key]) { e.preventDefault(); start(e.key, HOLD[e.key][0], HOLD[e.key][1]); return }
+    const lower = e.key.toLowerCase()
+    if (HOLD[lower]) { e.preventDefault(); start(lower, HOLD[lower][0], HOLD[lower][1]); return }
     const k = e.key.toLowerCase()
     if (k === '[') { fetch('/tilt?to=up').catch(() => {}) }
     else if (k === ']') { fetch('/tilt?to=flat').catch(() => {}) }
     else if (k === ' ') { e.preventDefault(); fetch('/clamp?state=close').catch(() => {}) }
     else if (k === 'alt') { e.preventDefault(); fetch('/clamp?state=open').catch(() => {}) }
     else if (k === 'n') { fetch('/neutral').catch(() => {}) }
-    else if (k === 'w') { fetch('/grab?to=extended').catch(() => {}) }
-    else if (k === 's') { fetch('/grab?to=pickup').catch(() => {}) }
   }
   function up(e) {
     if (HOLD[e.key]) stop(e.key)

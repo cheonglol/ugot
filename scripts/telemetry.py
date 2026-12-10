@@ -1409,6 +1409,17 @@ class H(BaseHTTPRequestHandler):
                 self._send(200, json.dumps({"j": j, "s": s, "throttled": True}).encode())
                 return
             fastlast[key] = now_m
+            # tell the poller the same thing, or it will zero the joint next tick
+            now_t = time.time()
+            with lock:
+                d = jog.setdefault(j, {"target": 0, "ts": 0.0, "v": 0.0, "sent": 0, "chg": 0.0})
+                d["target"] = s
+                d["ts"] = now_t
+                d["chg"] = now_t
+                d["v"] = float(s)
+                d["sent"] = s
+                if s == 0:
+                    d["since"] = 0.0
             b = sdk.get("bot")
             ok = False
             if b is not None:

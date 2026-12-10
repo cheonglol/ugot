@@ -14,6 +14,8 @@
     keyState.set({ ...held, speed })
   }
   function set(k, v) { held[k] = v; send() }
+  // the server stops anything idle after 0.6 s: keep feeding while held
+  setInterval(() => { if (Object.values(held).some(Boolean)) send() }, 200)
 
   const MAP = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }
   function down(e) {
