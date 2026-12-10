@@ -93,9 +93,11 @@ def _poller_session():
             now_h = time.time()
             with lock:
                 _driving = time.time() - drive["t"] <= DEADMAN and (drive["l"] or drive["r"])
+            with lock:
+                _pulsing = time.time() < tstep["until"]
             busy_joints = set(held.keys())
-            if _driving:
-                busy_joints = set(devices.get("servo", ()))   # wheels own the wire
+            if _driving or _pulsing:
+                busy_joints = set(devices.get("servo", ()))   # motion owns the wire
             for j in sorted(devices.get("servo", ())):
                 if int(j) in busy_joints:
                     continue
@@ -194,7 +196,6 @@ def _poller_session():
             # wheels get a smooth stream instead of a stall per read cycle.
             if not skip_reads:
                 busy_for_reads = busy
-                last_sensor_read["t"] = time.time()
             # A servo-angle read cancels the speed command it is interleaved
             # with (measured: reads every 40 ms moved the joint 0 deg, every
             # 200 ms moved it 67). So read at 5 Hz while moving, 2.5 Hz idle.
@@ -212,6 +213,7 @@ def _poller_session():
                 before = {s: rec.get("s%d" % s) for s in sids}
                 if sen.read_servos(rb, sids, rec, offsets, t):
                     last_ok = t
+                    last_sensor_read["t"] = t      # only when a read really happened
                 if sen.last_error:
                     rec["serr"] = sen.last_error
                 else:

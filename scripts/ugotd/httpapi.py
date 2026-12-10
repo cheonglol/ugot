@@ -609,9 +609,9 @@ class H(BaseHTTPRequestHandler):
                 self._send(409, json.dumps({"error": "chassis is not level, right it first",
                                             "roll": roll_now}).encode())
                 return
-            sp = {21: -12, 51: 12} if raise_up else {21: 12, 51: -12}
+            sp = {21: -20, 51: 20} if raise_up else {21: 20, 51: -20}
             with lock:
-                tstep.update(until=time.time() + 0.08, sp=sp)
+                tstep.update(until=time.time() + 0.25, sp=sp)
                 tiltroll["to"] = None
                 grab["targets"] = None
                 flex["targets"] = None
