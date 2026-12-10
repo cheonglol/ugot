@@ -14,8 +14,18 @@
     keyState.set({ ...held, speed })
   }
   function set(k, v) { held[k] = v; send() }
-  // the server stops anything idle after 0.6 s: keep feeding while held
-  setInterval(() => { if (Object.values(held).some(Boolean)) send() }, 200)
+  // The server stops the wheels if it hears nothing for a second, so a hold
+  // needs feeding. Feed only while this window really has focus: a key released
+  // in another window never sends keyup, and that is how the wheels ran away.
+  let heldSince = 0
+  setInterval(() => {
+    const any = Object.values(held).some(Boolean)
+    if (!any) { heldSince = 0; return }
+    if (!document.hasFocus()) { releaseAll(); return }
+    if (!heldSince) heldSince = Date.now()
+    if (Date.now() - heldSince > 60000) { releaseAll(); return }
+    send()
+  }, 200)
 
   const MAP = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }
   function down(e) {

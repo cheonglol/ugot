@@ -16,7 +16,8 @@ from .state import _volume, HERE, BUILD_ID, C, act, sen, lock, buf, devices, jpe
 from .state import drive, jog, goal, spin, clamp, tts, ttsq, listen, held
 from .state import batt, lift, flex, hold_req, nudge, stops, tiltroll, deadzone
 from .state import grab, offsets, liftp, pose_cache, roll_guard, fastlast, TUNE
-from .state import load_flex_poses, drive_group, now, CALIB_FILE, DRIVE_INVERT
+from .state import load_flex_poses, drive_group, now, CALIB_FILE, DRIVE_INVERT, clear_motion
+from .state import devices_error, hits
 
 
 PAGE_FILE = os.path.join(HERE, "src", "page.html")
@@ -45,6 +46,8 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         q = parse_qs(u.query)
+        with lock:
+            hits[u.path] = hits.get(u.path, 0) + 1
         if u.path.startswith("/assets/"):
             name = os.path.basename(u.path)
             try:
@@ -115,14 +118,9 @@ class H(BaseHTTPRequestHandler):
                 tts["voice"] = 1 if voice == "1" else 0
             self._send(200, json.dumps({"queued": text[:80], "voice": tts["voice"]}).encode())
         elif u.path == "/lift":
-            try:
-                d = max(-30, min(30, int(float(q.get("d", ["5"])[0]))))
-            except ValueError:
-                self._send(400, b'{"error":"bad lift"}')
-                return
-            with lock:
-                lift["cmd"] = d
-            self._send(200, json.dumps({"d": d}).encode())
+            # removed: this drove motors 21 and 31 straight to an angle, which are
+            # the left drive motors, not a lift. The poller's drive loop owns them.
+            self._send(410, b'{"error":"/lift removed: drive motors have no angle"}')
         elif u.path == "/flex":
             pose_name = (q.get("to") or ["pickup"])[0]
             try:
@@ -134,28 +132,17 @@ class H(BaseHTTPRequestHandler):
                 return
             with lock:
                 flex["targets"] = targets
+                flex["t0"] = 0.0
             self._send(200, json.dumps({"to": pose_name, "targets": targets}).encode())
         elif u.path == "/hold":
+            clear_motion()
             with lock:
-                held.clear()         # a latch would outvote the lock next tick
-                jog.clear()          # otherwise the jog loop re-releases the joints
-                goal.clear()
-                flex["targets"] = None
-                drive["l"] = drive["r"] = 0
-                drive["t"] = time.time()
                 hold_req["on"] = True
             self._send(200, b'{"ok":true}')
         elif u.path == "/quiet":
+            clear_motion()
             with lock:
-                held.clear()         # a latch survived /quiet and kept driving
-                for j in list(jog.keys()):
-                    jog[j]["target"] = 0
-                jog.clear()
-                goal.clear()
-                flex["targets"] = None      # a live flex goal kept driving the arm
                 hold_req["on"] = False
-                drive["l"] = drive["r"] = 0
-                drive["t"] = time.time()
             self._send(200, b'{"ok":true}')
         elif u.path == "/sayq":
             text = (q.get("text") or [""])[0].strip()
@@ -196,11 +183,12 @@ class H(BaseHTTPRequestHandler):
             with lock:
                 offsets[j] = offsets.get(j, 0.0) + float(raw)
                 off = offsets[j]
-                try:
-                    with open(CALIB_FILE, "w") as fh:
-                        json.dump({"offsets": offsets}, fh, indent=2)
-                except Exception as e:
-                    print("calib save failed:", e)
+                snapshot = dict(offsets)
+            try:
+                with open(CALIB_FILE, "w") as fh:
+                    json.dump({"offsets": snapshot}, fh, indent=2)
+            except Exception as e:
+                print("calib save failed:", e)
             self._send(200, json.dumps({"joint": j, "offset": round(off, 1), "now_reads": 0,
                                         "saved": True}).encode())
         elif u.path == "/deadzone":
@@ -297,6 +285,7 @@ class H(BaseHTTPRequestHandler):
                 flex["targets"] = None
                 jog.clear()
                 grab["targets"] = tgt
+                grab["joints"] = tuple(tgt.keys())   # else the loop uses a stale set
                 grab["t0"] = time.time()
                 grab["T"] = T
             self._send(200, json.dumps({"to": name, "secs": T, "targets": tgt}).encode())
@@ -354,7 +343,19 @@ class H(BaseHTTPRequestHandler):
             old["captured"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
             with open(path, "w") as fh:
                 json.dump(old, fh, indent=2)
-            self._send(200, json.dumps({"saved": path, "angles": arm}).encode())
+            # /grab and /flex read poses/flex.json as {name: {joint: angle}}, so a
+            # capture is only usable if it also lands there
+            flexp = os.path.join(HERE, "poses", "flex.json")
+            try:
+                with open(flexp) as fh:
+                    fl = json.load(fh)
+            except Exception:
+                fl = {}
+            fl[name] = arm
+            with open(flexp, "w") as fh:
+                json.dump(fl, fh, indent=2)
+            self._send(200, json.dumps({"saved": path, "usable_by": "grab,flex",
+                                       "angles": arm}).encode())
         elif u.path == "/pose":
             vals = {}
             for k in ("b", "f", "w"):
@@ -401,10 +402,18 @@ class H(BaseHTTPRequestHandler):
                             vals = {"21": row.get("s21"), "51": row.get("s51")}
                             break
                 if vals:
+                    path = os.path.join(HERE, "poses", "tilt.json")
                     try:
-                        with open(os.path.join(HERE, "poses", "tilt.json"), "w") as fh:
-                            json.dump({"generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                                       "kind": "tilt up", "levers": vals}, fh, indent=2)
+                        with open(path) as fh:
+                            blob = json.load(fh)
+                    except Exception:
+                        blob = {}
+                    blob["generated"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                    blob["kind"] = "tilt up"
+                    blob["levers"] = vals          # keep the saved roll ceiling
+                    try:
+                        with open(path, "w") as fh:
+                            json.dump(blob, fh, indent=2)
                     except Exception:
                         pass
                     self._send(200, json.dumps({"saved": vals}).encode())
@@ -471,7 +480,7 @@ class H(BaseHTTPRequestHandler):
                 return
             a = max(C.SERVO_MIN, min(C.SERVO_MAX, a))
             with lock:
-                nudge[j] = a
+                nudge[j] = {"to": a, "until": time.time() + 12.0}
             self._send(200, json.dumps({"j": j, "to": a}).encode())
         elif u.path == "/nudge":
             try:
@@ -489,7 +498,7 @@ class H(BaseHTTPRequestHandler):
                 return
             target = round(cur + d, 1)
             with lock:
-                nudge[j] = target
+                nudge[j] = {"to": target, "until": time.time() + 12.0}
             self._send(200, json.dumps({"j": j, "from": cur, "to": target}).encode())
         elif u.path == "/audio":
             with lock:
@@ -501,13 +510,8 @@ class H(BaseHTTPRequestHandler):
             if v is None:
                 self._send(503, b'{"error":"no reading"}')
                 return
-            line = "Battery at %d percent." % v
-            if batt["chg"]:
-                line += " Charging."
-            with lock:
-                tts["text"] = line
-                tts["voice"] = 0
-            self._send(200, json.dumps({"level": v, "charging": batt["chg"], "said": line}).encode())
+            # a read must not speak: /say is the route that talks
+            self._send(200, json.dumps({"level": v, "charging": batt["chg"]}).encode())
         elif u.path == "/listen":
             mode = (q.get("mode") or ["once"])[0]
             with lock:
@@ -679,10 +683,7 @@ class H(BaseHTTPRequestHandler):
                 goal["settle"] = 0
             self._send(200, json.dumps({"goal": arm}).encode())
         elif u.path == "/stop":
-            with lock:
-                held.clear()
-                drive["l"] = drive["r"] = 0
-                drive["t"] = time.time()
+            clear_motion()
             self._send(200, b'{"ok":true}')
         elif u.path == "/data":
             with lock:
@@ -697,7 +698,11 @@ class H(BaseHTTPRequestHandler):
                 payload = {"samples": recent,
                            "now": {"t": last.get("t"), "cmd": last.get("cmd"),
                                    "age": last.get("age"), "serr": last.get("serr"),
-                                   "wheel": last.get("wheel")},
+                                   "wheel": last.get("wheel"),
+                                   "devices_error": devices_error["n"],
+                                   "hits": dict(hits),
+                                   "held": {str(k): v[0] for k, v in held.items()},
+                                   "drive": [drive["l"], drive["r"]]},
                            "devices": {k: sorted(v) for k, v in devices.items()},
                            "cam_t": round(jpeg["t"], 2), "tune": dict(TUNE),
                            "vice": clamp.get("status")}

@@ -40,7 +40,11 @@ def _poller_session():
     sdk["bot"] = bot                      # the fast path needs a live handle
     sen.servo_fails = 0
     global devices
-    devices.clear(); devices.update(discover(bot))
+    found = discover(bot)
+    if any(found.values()):
+        devices.clear(); devices.update(found)
+    else:
+        devices_error["n"] += 1
     last_refresh = time.time()
     try:
         bot.open_camera()
@@ -69,7 +73,11 @@ def _poller_session():
             for j in expired:
                 act.stop_servo(j)
             if time.time() - last_refresh > REFRESH:
-                devices.clear(); devices.update(discover(bot))
+                found = discover(bot)
+                if any(found.values()):
+                    devices.clear(); devices.update(found)
+                else:
+                    devices_error["n"] += 1     # keep the last known list
                 last_refresh = time.time()
 
             if tick % max(1, int(TUNE.get('cam_every', 20))) == 0:
@@ -154,15 +162,17 @@ def _poller_session():
                 for s in sids:
                     if before[s] is not None and rec.get("s%d" % s) is not None:
                         if (abs(rec["s%d" % s] - before[s]) > 1.2
-                                and t - last_cmd.get(int(s), 0) > 0.5):
+                                and t - act.servo_sent_at(int(s)) > 0.5):
                             manual[int(s)] = t + 1.2     # a hand moved it
                 prof['servo'] = (time.perf_counter()-_s0)*1000
 
             _m0 = time.perf_counter()
             if tick % 5 == 0:
+                sen.read_motors(bot, sorted(devices["motor"]), rec, t)
+            if tick % 20 == 0:
+                # one motor angle at a time: two reads cost more than a tick
                 present = [m for m in (21, 31) if m in devices.get("motor", ())]
                 sen.read_motor_angles(bot, present, rec, t)
-                sen.read_motors(bot, sorted(devices["motor"]), rec, t)
             prof['mot'] = (time.perf_counter()-_m0)*1000
             if tick % 20 == 0:
                 sen.read_distance(bot, sorted(devices["distance"]), rec, t)
@@ -224,10 +234,11 @@ def _poller_session():
                     d["target"] = 0          # a held key cannot run forever
                 target = d["target"] if (time.time() - d["ts"]) <= JOG_DEADMAN else 0
                 v = d["v"]
+                accel = TUNE.get("jog_accel", JOG_ACCEL)
                 if v < target:
-                    v = min(target, v + JOG_ACCEL * jdt)
+                    v = min(target, v + accel * jdt)
                 elif v > target:
-                    v = max(target, v - JOG_ACCEL * jdt)
+                    v = max(target, v - accel * jdt)
                 sent = int(round(v))
                 if sent and abs(sent) < JOG_KICK:
                     sent = JOG_KICK if sent > 0 else -JOG_KICK
@@ -260,7 +271,8 @@ def _poller_session():
                         # slow commands get a longer grace: a speed-10 jog moves
                         # well under a degree in a second
                         win = C.STALL_WINDOW_SLOW if abs(sent) < 20 else C.STALL_WINDOW_FAST
-                        watch[j] = (time.time(), rec["s%d" % j], win)
+                        # [armed_at, angle_then, window, commanded_speed]
+                        watch[j] = [time.time(), rec["s%d" % j], win, sent]
                 act.servo(int(j), sent)
                 d["sent_at"] = time.time()
                 d["ts"] = d["ts"]
@@ -277,7 +289,8 @@ def _poller_session():
                 if cur is None or not sen.fresh("s%d" % j):
                     continue
                 if abs(cur - ang0) >= C.STALL_MIN_DEG:
-                    watch[j] = (time.time(), cur)   # moving: reset the clock
+                    watch[j][0] = time.time()   # moving: reset the clock
+                    watch[j][1] = cur
                 elif time.time() - started > watch[j][2]:
                     try:
                         act.servo(int(j), 0)
@@ -288,20 +301,28 @@ def _poller_session():
                         if j in jog:
                             jog[j]["target"] = 0
                             jog[j]["v"] = 0.0
-                    watch.pop(j, None)
+                    entry = watch.pop(j, None)
+                    was = entry[3] if entry and len(entry) > 3 else 0
                     rec.setdefault("stalled", []).append(j)
-                    was = jog.get(int(j), {}).get("target", 0)
                     stops.setdefault(int(j), []).append((cur, 1 if was > 0 else -1))
                     print("stall guard: joint", j, "stopped at", cur)
 
             # fine trim: move one joint by a degree or two and stop there
             with lock:
                 nitem = list(nudge.items())
-            for j, tgt in nitem:
+            for j, item in nitem:
+                tgt = item["to"] if isinstance(item, dict) else item
+                until = item.get("until", 0) if isinstance(item, dict) else 0
                 cur = rec.get("s%d" % j)
                 if cur is None:
                     continue
+                if until and time.time() > until:
+                    with lock:
+                        nudge.pop(j, None)
+                    continue
                 err = tgt - cur
+                if j not in watch:
+                    watch[j] = [time.time(), cur, C.STALL_WINDOW_SLOW, 0]
                 if abs(err) <= 0.8:
                     try:
                         act.servo(int(j), 0)
@@ -314,10 +335,8 @@ def _poller_session():
                 sp = int(max(-10, min(10, err * 6)))
                 if abs(sp) < 8:
                     sp = 8 if sp > 0 else -8
-                try:
-                    act.servo(int(j), sp)
-                except Exception:
-                    pass
+                watch[j][3] = sp
+                act.servo(int(j), sp)
 
             # hold: lock every joint in place. Stops the sag, hums instead.
             with lock:
@@ -399,7 +418,10 @@ def _poller_session():
                 for j in g["joints"]:
                     tgt = g["targets"].get(int(j))
                     cur = rec.get("s%d" % j)
-                    if tgt is None or cur is None:
+                    if tgt is None:
+                        continue
+                    if cur is None:
+                        done = False      # no reading yet: not arrived
                         continue
                     err = tgt - cur
                     if abs(err) <= 2.0:
@@ -437,7 +459,7 @@ def _poller_session():
                     pr = max(0.0, min(1.0, liftp["p"]))
                     tgt = {}
                     for k in a:
-                        if k in b and int(k) in (62, 63, 64):   # not the base
+                        if k in b and int(k) in C.LIFT_JOINTS:   # bicep + forearm
                             tgt[int(k)] = float(a[k]) + (float(b[k]) - float(a[k])) * pr
                     with lock:
                         flex["targets"] = tgt
@@ -496,16 +518,6 @@ def _poller_session():
                 d = lift["cmd"]
                 if d is not None:
                     lift["cmd"] = None
-            if d is not None:
-                try:
-                    ref = bot.read_motor_angle(31)
-                    cur = float(ref["31"]) if "31" in ref else 0.0
-                    target = max(-180, min(180, cur + d))
-                    bot.turn_motor_angle(31, int(round(target)), 900, wait=False)
-                    bot.turn_motor_angle(21, int(round(target)), 900, wait=False)
-                    rec["lift_to"] = round(target, 1)
-                except Exception as e:
-                    rec["lift_err"] = str(e)[:50]
 
             # queued voice messages: speak one line at a time, mark each done so the
 
@@ -574,7 +586,6 @@ def _poller_session():
                         bot.mechanical_clamp_close()
                     else:
                         bot.mechanical_clamp_release()
-                    time.sleep(0.2)
                     with lock:
                         clamp["status"] = bot.mechanical_get_clamp_status()
                         clamp["cmd"] = None
@@ -608,7 +619,12 @@ def _poller_session():
                 pending = goal.get("queue")
             if pending:
                 j = pending[0]
-                tgt = goal["targets"][j]
+                with lock:
+                    tgt = (goal.get("targets") or {}).get(j)
+                if tgt is None:
+                    with lock:
+                        pending.pop(0)
+                    continue
                 cur = rec.get("s%d" % j)
                 if cur is None:
                     with lock:

@@ -51,7 +51,7 @@ PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8765
 BUILD_ID = time.strftime("%H%M%S")
 RATE = 10.0
 REFRESH = 15.0
-DEADMAN = 0.6
+DEADMAN = 1.0        # longer than the slowest observed tick, or a read stalls the wheels
 JOG_DEADMAN = 0.30   # arm stops quickly; drive keeps the longer one
 DRIVE_MOTORS = {"l": list(C.DRIVE_L), "r": list(C.DRIVE_R)}
 # Both motors are wired mirrored on this build: forward commands drove the robot
@@ -71,6 +71,8 @@ sen = Sensors()         # every reading, and how old it is
 buf = deque(maxlen=4800)
 marks = []
 devices = {}
+devices_error = {"n": 0}      # failed discovery calls: an empty bus is not a fact
+hits = {}                     # route -> request count, to see who is driving what
 jpeg = {"bytes": None, "t": 0.0}
 DRIVE_ACCEL = 100000.0  # no ramp: the wheel speed is whatever you asked for, now
 drive = {"l": 0, "r": 0, "t": 0.0, "applied": (0, 0), "v": (0.0, 0.0)}
@@ -87,7 +89,7 @@ stop_event = threading.Event()
 sdk = {"bot": None}          # shared handle so HTTP can push a command immediately
 fastlast = {}                 # (joint, speed) -> monotonic time, to drop duplicate pushes
 held = {}                     # joint -> (speed, since): a latch, not a heartbeat
-HOLD_MAX = 10.0               # a latch never outlives ten seconds without release
+HOLD_MAX = 3.0                # a latch dies 3 s after the page stops refreshing it
 prof = {}                     # block -> milliseconds, printed every 40 ticks
 batt = {"v": None, "chg": False, "t": 0.0}   # polled every 2 s
 lift = {"cmd": None}                        # requested motor angle delta for the shell
@@ -106,6 +108,7 @@ try:
     with open(CALIB_FILE) as _cf:
         _blob = json.load(_cf)
         offsets = {str(k): float(v) for k, v in _blob.get("offsets", {}).items()}
+        deadzone = {str(k): float(v) for k, v in (_blob.get("deadzone") or {}).items()}
 except Exception:
     _blob = {}
     offsets = {}
@@ -157,6 +160,27 @@ t0 = time.time()
 
 def now():
     return round(time.time() - t0, 3)
+
+
+def clear_motion():
+    """Stop everything a controller could still be driving.
+
+    /quiet used to clear four of the nine controllers, so a grab, a trim, a tilt
+    or a spin kept running while the operator believed the arm was stopped.
+    """
+    with lock:
+        held.clear()
+        jog.clear()
+        goal.clear()
+        nudge.clear()
+        flex["targets"] = None
+        flex["t0"] = 0.0
+        grab["targets"] = None
+        tiltroll["to"] = None
+        spin["m"] = None
+        lift["cmd"] = None
+        drive["l"] = drive["r"] = 0
+        drive["t"] = time.time()
 
 
 def drive_group(side):

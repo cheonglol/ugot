@@ -32,6 +32,8 @@ class Actuators:
         self._want = {}      # (kind, dev) -> [speed, expires]
         self._sent = {}      # (kind, dev) -> [speed, sent_at]
         self._locks = []     # joints to hold with the servo lock on
+        self._sent_at = {}   # (kind, dev) -> when the last write landed
+        self.errors = 0      # writes that raised since the last clean flush
 
     # ---------------------------------------------------------------- intent
     def servo(self, j, speed, ttl=TTL_S):
@@ -87,9 +89,11 @@ class Actuators:
                     bot.turn_motor_speed(dev, speed)
                 with self._lk:
                     self._sent[(kind, dev)] = [speed, now]
+                    self._sent_at[(kind, dev)] = now
                 written += 1
             except Exception:
-                pass
+                with self._lk:
+                    self.errors += 1
 
         for kind, dev in stopping:
             try:
@@ -101,9 +105,11 @@ class Actuators:
                     bot.stop_motor(dev, lock=False)
                 with self._lk:
                     self._sent[(kind, dev)] = [0, now]
+                    self._sent_at[(kind, dev)] = now
                 written += 1
             except Exception:
-                pass
+                with self._lk:
+                    self.errors += 1
 
         for j in locks:
             try:
@@ -114,6 +120,11 @@ class Actuators:
         return written
 
     # -------------------------------------------------------------- reporting
+    def servo_sent_at(self, j):
+        """When a servo speed last reached the robot; 0 if never."""
+        with self._lk:
+            return self._sent_at.get((SERVO, int(j)), 0.0)
+
     def snapshot(self):
         """What the bus is asking for right now, for the page to display."""
         with self._lk:
