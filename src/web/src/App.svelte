@@ -36,7 +36,8 @@
   }
 
   onMount(() => {
-    loadConfig(); startPolling(300)
+    // fewer polls means fewer requests queued ahead of a keypress
+    loadConfig(); startPolling(500)
     const detach = attachKeys(() => $cfg?.joints)
     const logTimer = setInterval(pullLog, 1500)
     pullLog()

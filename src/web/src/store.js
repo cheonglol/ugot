@@ -18,7 +18,7 @@ export async function loadConfig() {
 }
 
 let started = false
-export function startPolling(ms = 300) {
+export function startPolling(ms = 500) {
   if (started) return
   started = true
   const tick = async () => {

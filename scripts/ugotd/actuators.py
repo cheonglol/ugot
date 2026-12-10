@@ -19,7 +19,10 @@ The bus keeps a small log of what it last sent, which is what the page shows as
 import threading
 import time
 
-RESEND_S = 0.15   # a held speed is re-sent this often (19 ms per write here); the firmware stops
+RESEND_S = 0.04   # a held speed is re-sent this often. The firmware stops a
+                  # servo after about 150 ms without a command, so 150 ms was
+                  # exactly the shoot-stop cycle. Writes are batched now, so
+                  # 40 ms costs one call per group.
                   # moving after ~150 ms without a command (measured)
 TTL_S = 0.30      # an intent older than this is dead, and its device is stopped
 

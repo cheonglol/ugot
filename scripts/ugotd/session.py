@@ -194,10 +194,15 @@ def _poller_session():
             # A servo-angle read cancels the speed command it is interleaved
             # with (measured: reads every 40 ms moved the joint 0 deg, every
             # 200 ms moved it 67). So read at 5 Hz while moving, 2.5 Hz idle.
-            sids = [] if skip_reads else (
-                sorted(devices["servo"]) if (
-                    (busy_for_reads and tick % 5 == 0)
-                    or (not busy_for_reads and tick % 10 == 0)) else [])
+            if skip_reads:
+                sids = []
+            elif busy_for_reads:
+                sids = sorted(devices["servo"])
+            else:
+                # idle: once a second, not every ten ticks. A read holds the one
+                # connection for 50-500 ms and a keypress waits behind it, so the
+                # cheaper the idle read, the snappier the input.
+                sids = sorted(devices["servo"]) if time.time() - last_sensor_read["t"] > 1.0 else []
             _s0 = time.perf_counter()
             if sids:
                 before = {s: rec.get("s%d" % s) for s in sids}
@@ -946,7 +951,7 @@ def writer():
                 act.flush(bot)
         except Exception:
             pass
-        time.sleep(0.02)
+        time.sleep(0.01)      # 100 Hz: writes are batched now, so this is cheap
 
 
 def poller():
