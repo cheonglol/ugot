@@ -91,7 +91,11 @@ def _poller_session():
             # joint is re-held twice a second instead: enough to stop it free
             # sailing, not enough to drown the loop.
             now_h = time.time()
+            with lock:
+                _driving = time.time() - drive["t"] <= DEADMAN and (drive["l"] or drive["r"])
             busy_joints = set(held.keys())
+            if _driving:
+                busy_joints = set(devices.get("servo", ()))   # wheels own the wire
             for j in sorted(devices.get("servo", ())):
                 if int(j) in busy_joints:
                     continue
@@ -939,8 +943,10 @@ def writer():
             with lock:
                 wants = [(j, v) for j, (v, ts) in held.items() if now_w - ts < HOLD_MAX]
                 dl, dr, dt = drive["l"], drive["r"], drive["t"]
-            for j, v in wants:
-                act.servo(int(j), int(v))
+            driving = now_w - dt <= DEADMAN and (dl or dr)
+            if not driving:
+                for j, v in wants:
+                    act.servo(int(j), int(v))
             if now_w - dt <= DEADMAN and (dl or dr):
                 for m in drive_group("l"):
                     act.motor(m, int(dl * DRIVE_INVERT["l"]))

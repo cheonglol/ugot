@@ -61,7 +61,7 @@ DRIVE_INVERT = {"l": -1, "r": -1}
 # What a motor REPORTS is mirrored too, and asymmetrically: a forward drive reads
 # negative on the left pair and positive on the right. Reported speeds are
 # multiplied by this so all four read the same way and can be compared.
-MOTOR_READ_SIGN = {21: -1, 31: -1, 41: 1, 51: 1}
+MOTOR_READ_SIGN = {21: -1, 31: -1, 41: -1, 51: -1}
 
 # scripts/ugotd/state.py -> repo root, where poses/ and runs/ live
 HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
