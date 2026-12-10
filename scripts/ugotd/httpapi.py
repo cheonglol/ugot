@@ -109,13 +109,13 @@ class H(BaseHTTPRequestHandler):
                 pass
         elif u.path == "/say":
             text = (q.get("text") or [""])[0].strip()
-            voice = (q.get("voice") or ["0"])[0]
+            voice = (q.get("voice") or ["1"])[0]   # 1 is the audible voice here
             if not text:
                 self._send(400, b'{"error":"empty"}')
                 return
             with lock:
                 tts["text"] = text[:400]
-                tts["voice"] = 1 if voice == "1" else 0
+                tts["voice"] = 0 if voice == "0" else 1     # 0 is silent here
             log("say voice=%d: %s" % (tts["voice"], text[:60]))
             self._send(200, json.dumps({"queued": text[:80], "voice": tts["voice"]}).encode())
         elif u.path == "/lift":
@@ -151,7 +151,7 @@ class H(BaseHTTPRequestHandler):
                 self._send(400, b'{"error":"empty"}')
                 return
             with lock:
-                vq = (q.get("voice") or ["0"])[0] == "1"
+                vq = (q.get("voice") or ["1"])[0] == "1"
                 item = {"id": ttsq["next_id"], "text": text[:400], "state": "pending",
                         "voice": 1 if vq else 0}
                 ttsq["next_id"] += 1

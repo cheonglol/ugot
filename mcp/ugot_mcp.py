@@ -56,10 +56,11 @@ def _voice(name):
 
 # --------------------------------------------------------------------- speech
 @mcp.tool()
-def say(text: str, voice: str = "male") -> dict:
+def say(text: str, voice: str = "female") -> dict:
     """Speak one line through the robot's speaker.
 
-    voice: "male" (0) or "female" (1). Returns when the robot accepted the line,
+    voice: "female" (1) is the audible one on this build; "male" (0) is
+    silent. Returns when the robot accepted the line,
     not when it finished speaking.
     """
     text = text.strip()
@@ -69,7 +70,7 @@ def say(text: str, voice: str = "male") -> dict:
 
 
 @mcp.tool()
-def say_queue(text: str, voice: str = "male") -> dict:
+def say_queue(text: str, voice: str = "female") -> dict:
     """Add a line to the speech queue. Several queued lines play in order, one
     at a time, which is what you want for more than a sentence."""
     text = text.strip()

@@ -8,7 +8,6 @@
   import { attachKeys } from './lib/keys.js'
 
   let say = '', heard = 'mic muted'
-  let voice = '0'      // 0 and 1 are the two voices the robot ships with
   let logs = []
   let logSince = 0
   const BUILD = '__BUILD__'
@@ -45,7 +44,7 @@
 
   function doSay() {
     if (!say.trim()) return
-    post('/say?voice=' + voice + '&text=' + encodeURIComponent(say))
+    post('/say?text=' + encodeURIComponent(say))
     say = ''
   }
   // Enter sends, Shift+Enter starts a new line
@@ -65,10 +64,6 @@
     <div class="row">
       <textarea class="say" rows="3" placeholder="type what it should say&#10;enter sends, shift+enter makes a new line"
         bind:value={say} on:keydown={sayKey}></textarea>
-      <select bind:value={voice} title="which voice speaks">
-        <option value="0">male</option>
-        <option value="1">female</option>
-      </select>
       <button on:click={doSay}>say</button>
     </div>
     <div class="row">

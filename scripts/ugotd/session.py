@@ -134,7 +134,7 @@ def _poller_session():
                     if say:
                         with lock:
                             tts["text"] = say
-                            tts["voice"] = 0
+                            tts["voice"] = 1
                         print("battery announce:", v, "%", say)
 
             rec = dict(state)
