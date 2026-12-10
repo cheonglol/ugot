@@ -71,6 +71,8 @@ _volume = {"v": None}
 cam_state = {"s": None}
 stop_event = threading.Event()
 sdk = {"bot": None}          # shared handle so HTTP can push a command immediately
+fastlast = {}                 # (joint, speed) -> monotonic time, to drop duplicate pushes
+prof = {}                     # block -> milliseconds, printed every 40 ticks
 batt = {"v": None, "chg": False, "t": 0.0}   # polled every 2 s
 lift = {"cmd": None}                        # requested motor angle delta for the shell
 flex = {"targets": None, "tid": 0, "t0": 0.0, "last": {}}   # smooth arm interpolation between poses
@@ -196,14 +198,17 @@ def _poller_session():
             tick += 1
             slot = (tick // 3) % 4
             reading = (tick % 3) == 0
+            _t0 = time.perf_counter()
             if time.time() - last_refresh > REFRESH:
                 devices = discover(bot)
                 last_refresh = time.time()
 
-            if tick % max(1, int(TUNE.get('cam_every', 6))) == 0:
+            if tick % max(1, int(TUNE.get('cam_every', 20))) == 0:
+                _c0 = time.perf_counter()
                 try:
                     with contextlib.redirect_stdout(io.StringIO()):
                         frame = bot.read_camera_data()
+                    prof['cam'] = (time.perf_counter()-_c0)*1000
                     if frame:
                         if cam_state["s"] != "ok":
                             cam_state["s"] = "ok"
@@ -263,7 +268,7 @@ def _poller_session():
             # gyro and servo angles every other tick; the rest less often. The
             # command path below runs on every tick, so control rate is no longer
             # tied to how long a full sensor sweep takes.
-            if reading and slot == 0 and tick % 2 == 0:
+            if reading and slot == 0 and tick % 4 == 0:
                 try:
                     g = bot.read_gyro_data()
                     last_ok = time.time()
@@ -272,7 +277,8 @@ def _poller_session():
                     rec["yaw"] = round(float(g[2]), 2)
                 except Exception:
                     pass
-            sids = sorted(devices["servo"]) if (tick % 2 == 0) else []   # half rate: control stays fast
+            sids = sorted(devices["servo"]) if (tick % 5 == 0) else []
+            _s0 = time.perf_counter()   # half rate: control stays fast
             if sids:
                 try:
                     ang = bot.read_servo_angle(sids)
@@ -291,14 +297,17 @@ def _poller_session():
                         rec["serr"] = "empty response %r" % (ang,)
                 except Exception as e:
                     rec["serr"] = str(e)[:120]
-            for mid in ((21, 31) if (tick % 10 == 0) else ()):
+            if sids:
+                prof['servo'] = (time.perf_counter()-_s0)*1000
+            _m0 = time.perf_counter()
+            for mid in ([m for m in (21, 31) if m in devices.get('motor', ())] if (tick % 20 == 0) else ()):
                 try:
                     ma = bot.read_motor_angle(mid)
                     if str(mid) in ma:
                         rec["a%d" % mid] = ma[str(mid)]
                 except Exception:
                     pass
-            mids = sorted(devices["motor"]) if (tick % 10 == 0) else []
+            mids = sorted(devices["motor"]) if (tick % 20 == 0) else []
             if mids:
                 try:
                     spd = bot.read_motor_speed(mids)
@@ -307,7 +316,9 @@ def _poller_session():
                             rec["m%d" % m] = spd[str(m)]
                 except Exception:
                     pass
-            for d in (sorted(devices["distance"]) if (tick % 10 == 0) else []):
+            prof['mot'] = (time.perf_counter()-_m0)*1000
+            _d0 = time.perf_counter()
+            for d in (sorted(devices["distance"]) if (tick % 20 == 0) else []):
                 try:
                     rec["d%d" % d] = bot.read_distance_data(d)
                 except Exception:
@@ -826,6 +837,10 @@ def _poller_session():
             if tick % 20 == 0:            # batch the log: a flush per tick costs ~ms
                 f.write(json.dumps(rec) + "\n")
                 f.flush()
+            prof['reads'] = (time.perf_counter()-_t0)*1000
+            prof['tick'] = (time.perf_counter()-_t0)*1000
+            if tick % 40 == 0:
+                print("prof:", {k: round(v,1) for k,v in prof.items()})
             state = rec
             # A dead channel returns empty replies instead of raising, so nothing
             # would ever reconnect. If the robot has said nothing for five
@@ -886,11 +901,14 @@ class H(BaseHTTPRequestHandler):
         pass
 
     def _send(self, code, body, ctype="application/json"):
-        self.send_response(code)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def do_GET(self):
         u = urlparse(self.path)
@@ -1349,6 +1367,12 @@ class H(BaseHTTPRequestHandler):
             except ValueError:
                 self._send(400, b'{"error":"bad"}')
                 return
+            key = (j, s)
+            now_m = time.monotonic()
+            if now_m - fastlast.get(key, 0) < 0.08:
+                self._send(200, json.dumps({"j": j, "s": s, "throttled": True}).encode())
+                return
+            fastlast[key] = now_m
             b = sdk.get("bot")
             ok = False
             if b is not None:
@@ -1364,6 +1388,12 @@ class H(BaseHTTPRequestHandler):
             except ValueError:
                 self._send(400, b'{"error":"bad"}')
                 return
+            key = ("drive", L, R)
+            now_m = time.monotonic()
+            if now_m - fastlast.get(key, 0) < 0.08:
+                self._send(200, json.dumps({"l": L, "r": R, "throttled": True}).encode())
+                return
+            fastlast[key] = now_m
             b = sdk.get("bot"); ok = False
             if b is not None:
                 try:

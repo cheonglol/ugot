@@ -45,7 +45,7 @@ case "${1:-start}" in
     need_python
     if [ -n "$(pid_on_port)" ]; then echo "already running on $PORT"; exit 0; fi
     mkdir -p "$(dirname "$LOG")"
-    nohup "$PY" "$HERE/scripts/telemetry.py" "$ADDR" "$PORT" >"$LOG" 2>&1 &
+    nohup "$PY" -u "$HERE/scripts/telemetry.py" "$ADDR" "$PORT" >"$LOG" 2>&1 &
     sleep 2
     if [ -n "$(pid_on_port)" ]; then
       echo "started on http://localhost:$PORT/  (log: $LOG)"
@@ -92,7 +92,7 @@ print("devices", d.get("devices"))
     need_python
     if [ -n "$(pid_on_port)" ]; then echo "already running on $PORT - http://localhost:$PORT/"; exit 0; fi
     echo "starting on http://localhost:$PORT/  (robot $ADDR)"
-    exec "$PY" "$HERE/scripts/telemetry.py" "$ADDR" "$PORT"
+    exec "$PY" -u "$HERE/scripts/telemetry.py" "$ADDR" "$PORT"
     ;;
   *)
     echo "usage: ./serve [start|-d|restart|stop|status|log]" >&2; exit 2
