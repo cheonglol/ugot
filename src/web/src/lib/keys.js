@@ -28,8 +28,8 @@ export function attachKeys(getJoints) {
     if (isField(e.target)) return
     if (HOLD[e.key]) { e.preventDefault(); start(e.key, HOLD[e.key][0], HOLD[e.key][1]); return }
     const k = e.key.toLowerCase()
-    if (k === '[') { fetch('/tiltroll?d=6').catch(() => {}) }
-    else if (k === ']') { fetch('/tiltroll?d=-6').catch(() => {}) }
+    if (k === '[') { fetch('/tilt?to=up').catch(() => {}) }
+    else if (k === ']') { fetch('/tilt?to=flat').catch(() => {}) }
     else if (k === ' ') { e.preventDefault(); fetch('/clamp?state=close').catch(() => {}) }
     else if (k === 'alt') { e.preventDefault(); fetch('/clamp?state=open').catch(() => {}) }
     else if (k === 'n') { fetch('/neutral').catch(() => {}) }

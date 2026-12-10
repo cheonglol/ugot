@@ -29,7 +29,7 @@
     <span class="k" style="min-width:62px">{r.label}</span>
     {#each r.keys as [label, sign]}
       {#if r.tilt}
-        <button class="chip" on:click={() => fetch(`/tiltroll?d=${6 * sign}`).catch(() => {})}>{label}</button>
+        <button class="chip" on:click={() => fetch(`/tilt?to=${sign > 0 ? 'up' : 'flat'}`).catch(() => {})}>{label}</button>
       {:else}
         <button class="chip"
           on:pointerdown={() => start(j, 20 * sign)}
@@ -41,8 +41,8 @@
       <button on:click={() => nudge(j, -5)}>-</button>
       <button on:click={() => nudge(j, 5)}>+</button>
     {:else}
-      <button on:click={() => fetch('/tiltroll?d=6')}>+</button>
-      <button on:click={() => fetch('/tiltroll?d=-6')}>-</button>
+      <button on:click={() => fetch('/tilt?to=up')}>up</button>
+      <button on:click={() => fetch('/tilt?to=flat')}>flat</button>
     {/if}
   </div>
 {/each}

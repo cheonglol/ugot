@@ -300,14 +300,14 @@ def _poller_session():
             if sids:
                 prof['servo'] = (time.perf_counter()-_s0)*1000
             _m0 = time.perf_counter()
-            for mid in ([m for m in (21, 31) if m in devices.get('motor', ())] if (tick % 20 == 0) else ()):
+            for mid in ([m for m in (21, 31) if m in devices.get('motor', ())] if (tick % 5 == 0) else ()):
                 try:
                     ma = bot.read_motor_angle(mid)
                     if str(mid) in ma:
                         rec["a%d" % mid] = ma[str(mid)]
                 except Exception:
                     pass
-            mids = sorted(devices["motor"]) if (tick % 20 == 0) else []
+            mids = sorted(devices["motor"]) if (tick % 5 == 0) else []
             if mids:
                 try:
                     spd = bot.read_motor_speed(mids)
@@ -1250,6 +1250,42 @@ class H(BaseHTTPRequestHandler):
                 flex["targets"] = None
             self._send(200, json.dumps({"targets": {str(k): v for k, v in tgt.items()},
                                         "secs": round(grab["T"], 2)}).encode())
+        elif u.path == "/tilt":
+            to = (q.get("to") or ["up"])[0]
+            try:
+                with open(os.path.join(HERE, "poses", "tilt.json")) as fh:
+                    saved = json.load(fh).get("levers", {})
+            except Exception:
+                saved = {}
+            up_t = {C.J_TILT_L: float(saved.get(str(C.J_TILT_L), -58)),
+                    C.J_TILT_R: float(saved.get(str(C.J_TILT_R), 60))}
+            if (q.get("set") or ["0"])[0] == "1":
+                vals = {}
+                with lock:
+                    for row in reversed(buf):
+                        if row.get("s21") is not None:
+                            vals = {"21": row.get("s21"), "51": row.get("s51")}
+                            break
+                if vals:
+                    try:
+                        with open(os.path.join(HERE, "poses", "tilt.json"), "w") as fh:
+                            json.dump({"generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                       "kind": "tilt up", "levers": vals}, fh, indent=2)
+                    except Exception:
+                        pass
+                    self._send(200, json.dumps({"saved": vals}).encode())
+                else:
+                    self._send(503, b'{"error":"no angles"}')
+                return
+            tgt = up_t if to == "up" else {C.J_TILT_L: 0.0, C.J_TILT_R: 0.0}
+            with lock:
+                grab["targets"] = tgt
+                grab["joints"] = tuple(tgt.keys())
+                grab["t0"] = time.time()
+                grab["T"] = 1.2
+                tiltroll["to"] = None
+                flex["targets"] = None
+            self._send(200, json.dumps({"to": to, "targets": {str(k): v for k, v in tgt.items()}}).encode())
         elif u.path == "/tiltroll":
             with lock:
                 roll_now = None
