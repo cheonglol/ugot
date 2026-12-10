@@ -92,6 +92,15 @@ sfx = {"kind": None, "name": None, "note": None, "beat": 0}
 # what the robot has in its own audio folder, refreshed by the poller
 ROBOT_AUDIO_DIR = "/userdata/ucode/audio"
 robot_audio = {"files": [], "t": 0.0}
+
+# a tilt step: pulse the fore-wheel arms, pause, measure, repeat. A continuous
+# command overshoots because the arm coasts after it stops (measured: a 6 degree
+# target landed 18 degrees past it).
+# One keypress, one short pulse of the fore-wheel arms. No target, no loop: the
+# measured plant is nonlinear (nothing happens through the slack, then it tips
+# hard) and the arm coasts after the command, so chasing a roll or angle target
+# overshot every time. A fixed pulse is predictable and cannot run away.
+tstep = {"until": 0.0, "sp": {}, "tilt_limit": 45}
 try:
     from ugot.grpc_pb import audio_pb2 as _apb
 except Exception:

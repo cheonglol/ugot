@@ -25,7 +25,7 @@ from .state import batt, lift, flex, hold_req, nudge, watch, manual, last_cmd
 from .state import stops, tiltroll, deadzone, dzcal, level, grab, offsets, liftp, pose_cache
 from .state import roll_guard, announced, charge_cycle, load_flex_poses, discover, drive_group
 from .state import now, BATT_LINES, LOW_LINE, log, sfx, SOUNDS, NOTES
-from .state import robot_audio, ROBOT_AUDIO_DIR, _apb
+from .state import robot_audio, ROBOT_AUDIO_DIR, _apb, tstep
 
 
 def _poller_session():
@@ -379,6 +379,19 @@ def _poller_session():
                 except Exception as e:
                     log("tone failed: %s" % str(e)[:60])
 
+            # a single tilt pulse, if one was asked for
+            with lock:
+                ts = dict(tstep)
+            if ts["sp"] and time.time() < ts["until"]:
+                roll_now = rec.get("roll")
+                if roll_now is not None and abs(roll_now) > 20.0:
+                    with lock:                 # the arms are rolling the chassis
+                        tstep.update(until=0.0, sp={})
+                    log("tilt pulse aborted, roll %.0f" % roll_now)
+                else:
+                    for j, s in ts["sp"].items():
+                        act.servo(int(j), int(s))
+
             # what the robot actually holds in its audio folder, every 10 s
             if _apb is not None and time.time() - robot_audio["t"] > 10.0:
                 try:
@@ -434,19 +447,19 @@ def _poller_session():
                         # deadzone: from flat, the first degrees of arm travel tilt
                         # nothing. Jump to the recorded deadzone end instead of
                         # regulating through slack.
-                        sp = int(max(-22, min(22, err * 3)))
-                        if abs(sp) < 10:
-                            sp = 10 if sp > 0 else -10
+                        sp = int(max(-14, min(14, err * 3)))
+                        if abs(sp) < 8:
+                            sp = 8 if sp > 0 else -8
                         dz_l = deadzone.get("21")
                         dz_r = deadzone.get("51")
                         a_l = rec.get("s21")
                         a_r = rec.get("s51")
                         if dz_l is not None and a_l is not None and err > 0:
                             if a_l > dz_l - 2:
-                                sp = 18            # still in slack: drive it out
+                                sp = 14            # still in slack: drive it out
                         if dz_r is not None and a_r is not None and err > 0:
                             if a_r < dz_r + 2:
-                                sp = 18
+                                sp = 14
                         try:
                             act.servo(int(C.J_TILT_L), -sp)
                             act.servo(int(C.J_TILT_R), sp)

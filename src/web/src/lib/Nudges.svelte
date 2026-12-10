@@ -57,7 +57,7 @@
     <span class="k" style="min-width:62px">{r.label}</span>
     {#each r.keys as [label, sign]}
       {#if r.tilt}
-        <button class="chip" on:click={() => fetch(`/level?trim=${sign}`).catch(() => {})}>{label}</button>
+        <button class="chip" on:click={() => fetch(`/tiltstep?d=${6 * sign}`).catch(() => {})}>{label}</button>
       {:else if r.lift}
         <button class="chip"
           on:pointerdown={() => startLift(sign)}

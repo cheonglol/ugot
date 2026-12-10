@@ -20,7 +20,7 @@ from .state import batt, lift, flex, hold_req, nudge, stops, tiltroll, deadzone,
 from .state import grab, offsets, liftp, pose_cache, roll_guard, fastlast, TUNE
 from .state import load_flex_poses, drive_group, now, CALIB_FILE, DRIVE_INVERT, clear_motion
 from .state import devices_error, hits, logs, log, sfx, SOUNDS, NOTES, ADDR
-from .state import robot_audio, ROBOT_AUDIO_DIR
+from .state import robot_audio, ROBOT_AUDIO_DIR, tstep
 
 
 PAGE_FILE = os.path.join(HERE, "src", "page.html")
@@ -571,6 +571,55 @@ class H(BaseHTTPRequestHandler):
                     level["sign"] = None
                 state = dict(level)
             self._send(200, json.dumps(state).encode())
+        elif u.path == "/tiltstep":
+            # One press, one pulse. Raising the front is 21 down and 51 up.
+            # Measured: a continuous command or a target loop overshoots badly on
+            # this axis; a fixed 120 ms pulse at +-20 moves about four degrees.
+            try:
+                d = max(-6.0, min(6.0, float(q.get("d", ["3"])[0])))
+            except ValueError:
+                d = 3.0
+            cur = {}
+            with lock:
+                for row in reversed(buf):
+                    if row.get("s21") is not None:
+                        cur = {"21": row.get("s21"), "51": row.get("s51")}
+                        break
+            if not cur:
+                self._send(503, b'{"error":"no arm angle yet"}')
+                return
+            lim = 45.0
+            raise_up = d > 0
+            blocked = (raise_up and cur["21"] <= -lim) or (not raise_up and cur["21"] >= lim)
+            if blocked:
+                self._send(409, json.dumps({"error": "at the arm limit",
+                                            "angle": cur}).encode())
+                return
+            # These arms can roll the whole chassis on their side: measured, one
+            # 120 ms pulse moved them 35 degrees and the body read 76 degrees of
+            # roll. So the pulse is shorter, slower, and refused on a body that
+            # is already off level.
+            with lock:
+                roll_now = None
+                for row in reversed(buf):
+                    if row.get("roll") is not None:
+                        roll_now = row["roll"]
+                        break
+            if roll_now is not None and abs(roll_now) > 20.0:
+                self._send(409, json.dumps({"error": "chassis is not level, right it first",
+                                            "roll": roll_now}).encode())
+                return
+            sp = {21: -12, 51: 12} if raise_up else {21: 12, 51: -12}
+            with lock:
+                tstep.update(until=time.time() + 0.08, sp=sp)
+                tiltroll["to"] = None
+                grab["targets"] = None
+                flex["targets"] = None
+                nudge.pop(21, None)
+                nudge.pop(51, None)
+            self._send(200, json.dumps({"pulse": "up" if raise_up else "down",
+                                        "from": {k: round(v, 1) for k, v in cur.items()},
+                                        "limit": lim}).encode())
         elif u.path == "/tiltroll":
             with lock:
                 roll_now = None
