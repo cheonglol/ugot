@@ -9,6 +9,7 @@ so a dropped Wi-Fi link recovers without a restart.
 """
 
 import contextlib
+import os
 import io
 import json
 import time
@@ -21,7 +22,7 @@ from .state import DRIVE_INVERT, DRIVE_ACCEL, JOG_ACCEL, JOG_KICK, JOG_FAST, GRA
 from .state import TUNE, C, act, sen, lock, stop_event, buf, marks, devices, jpeg
 from .state import drive, jog, goal, spin, clamp, tts, ttsq, listen, held, prof
 from .state import batt, lift, flex, hold_req, nudge, watch, manual, last_cmd
-from .state import stops, tiltroll, deadzone, grab, offsets, liftp, pose_cache
+from .state import stops, tiltroll, deadzone, dzcal, grab, offsets, liftp, pose_cache
 from .state import roll_guard, announced, charge_cycle, load_flex_poses, discover, drive_group
 from .state import now, BATT_LINES, LOW_LINE
 
@@ -377,24 +378,80 @@ def _poller_session():
                         # deadzone: from flat, the first degrees of arm travel tilt
                         # nothing. Jump to the recorded deadzone end instead of
                         # regulating through slack.
-                        sp = int(max(-38, min(38, err * 4)))
-                        if abs(sp) < 12:
-                            sp = 12 if sp > 0 else -12
+                        sp = int(max(-22, min(22, err * 3)))
+                        if abs(sp) < 10:
+                            sp = 10 if sp > 0 else -10
                         dz_l = deadzone.get("21")
                         dz_r = deadzone.get("51")
                         a_l = rec.get("s21")
                         a_r = rec.get("s51")
                         if dz_l is not None and a_l is not None and err > 0:
                             if a_l > dz_l - 2:
-                                sp = 40            # still in slack: drive it out
+                                sp = 18            # still in slack: drive it out
                         if dz_r is not None and a_r is not None and err > 0:
                             if a_r < dz_r + 2:
-                                sp = 40
+                                sp = 18
                         try:
                             act.servo(int(C.J_TILT_L), -sp)
                             act.servo(int(C.J_TILT_R), sp)
                         except Exception:
                             pass
+
+            # Deadzone self-calibration. From flat, drive the arms slowly toward
+            # "up" until the gyro actually moves: that lever angle is where real
+            # tilt begins. Until now the deadzone was whatever someone happened to
+            # capture, so the tilt controller never had a true value to skip.
+            with lock:
+                z = dict(dzcal)
+            if z.get("on"):
+                seed = rec.get("roll")
+                t_now = time.time()
+                if z["phase"] == "flat":
+                    moving = False
+                    for j in C.TILT_JOINTS:
+                        a = rec.get("s%d" % j)
+                        if a is None:
+                            continue
+                        if abs(a) > 3:
+                            act.servo(int(j), 18 if a < 0 else -18)
+                            moving = True
+                    if not moving or t_now - z["t0"] > 5.0:
+                        with lock:
+                            dzcal["phase"] = "push"
+                            dzcal["roll0"] = seed
+                            dzcal["t0"] = t_now
+                elif z["phase"] == "push":
+                    roll0 = z.get("roll0")
+                    if seed is None or roll0 is None:
+                        pass
+                    elif abs(seed - roll0) >= 1.5:
+                        levers = {}
+                        for j in C.TILT_JOINTS:
+                            a = rec.get("s%d" % j)
+                            if a is not None:
+                                levers[str(j)] = round(a, 1)
+                        with lock:
+                            deadzone.clear(); deadzone.update(levers)
+                            dzcal["on"] = False
+                            dzcal["phase"] = None
+                        try:
+                            path = os.path.join(HERE, "poses", "calib.json")
+                            with open(path) as fh:
+                                blob = json.load(fh)
+                            blob["deadzone"] = levers
+                            with open(path, "w") as fh:
+                                json.dump(blob, fh, indent=2)
+                        except Exception as e:
+                            print("deadzone save failed:", e)
+                        print("deadzone measured:", levers, "roll", round(roll0, 1), "->", round(seed, 1))
+                    elif t_now - z["t0"] > 10.0:
+                        with lock:
+                            dzcal["on"] = False
+                            dzcal["phase"] = None
+                        print("deadzone: gave up, roll never moved")
+                    else:
+                        act.servo(int(C.J_TILT_L), -14)
+                        act.servo(int(C.J_TILT_R), 14)
 
             # time-synchronised move: every joint travels its own distance in the
             # same wall-clock time, so they arrive together like a grabber.

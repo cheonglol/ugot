@@ -102,6 +102,7 @@ last_cmd = {}        # joint -> when we last sent it a speed
 stops = {}           # joint -> list of (angle, direction) where it has stalled before
 tiltroll = {"to": None, "t0": 0.0}   # tilt commanded in degrees of ROLL, not arm angle
 deadzone = {}                         # lever angle where real tilt starts
+dzcal = {"on": False, "phase": None, "t0": 0.0, "roll0": None}   # self-calibration run
 grab = {"targets": None, "t0": 0.0, "T": 2.0, "joints": tuple(C.LIFT_JOINTS)}   # arm only: no wrist, no tilt   # synchronised move
 CALIB_FILE = os.path.join(HERE, "poses", "calib.json")
 try:
@@ -156,6 +157,11 @@ JOG_MAX = 60
 JOG_FAST = 20       # above this the joint counts as already moving
 GRACE = 0.12        # seconds, measured from the last real change
 t0 = time.time()
+
+
+JOINT_LIMITS = {int(j): tuple(spec["range"]) for j, spec in C.SERVO_INFO.items()
+                if spec.get("range")}
+act.configure(JOINT_LIMITS, lambda j: sen.get("s%d" % j))
 
 
 def now():

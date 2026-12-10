@@ -14,7 +14,7 @@ from urllib.parse import urlparse, parse_qs
 from .state import *      # shared dicts: mutated in place, never rebound
 from .state import _volume, HERE, BUILD_ID, C, act, sen, lock, buf, devices, jpeg
 from .state import drive, jog, goal, spin, clamp, tts, ttsq, listen, held
-from .state import batt, lift, flex, hold_req, nudge, stops, tiltroll, deadzone
+from .state import batt, lift, flex, hold_req, nudge, stops, tiltroll, deadzone, dzcal
 from .state import grab, offsets, liftp, pose_cache, roll_guard, fastlast, TUNE
 from .state import load_flex_poses, drive_group, now, CALIB_FILE, DRIVE_INVERT, clear_motion
 from .state import devices_error, hits
@@ -192,6 +192,11 @@ class H(BaseHTTPRequestHandler):
             self._send(200, json.dumps({"joint": j, "offset": round(off, 1), "now_reads": 0,
                                         "saved": True}).encode())
         elif u.path == "/deadzone":
+            if (q.get("auto") or ["0"])[0] == "1":
+                with lock:
+                    dzcal.update(on=True, phase="flat", t0=time.time(), roll0=None)
+                self._send(200, b'{"measuring":true,"stop":"arms return to flat, then crawl up until the gyro moves"}')
+                return
             if (q.get("set") or ["0"])[0] == "1":
                 vals = {}
                 with lock:

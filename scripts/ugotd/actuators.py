@@ -35,11 +35,37 @@ class Actuators:
         self._locks = []     # joints to hold with the servo lock on
         self._sent_at = {}   # (kind, dev) -> when the last write landed
         self.errors = 0      # writes that raised since the last clean flush
+        self.limits = {}     # joint -> (min, max) travel, from config
+        self.position = None  # callable(joint) -> last known angle, or None
 
     # ---------------------------------------------------------------- intent
+    def configure(self, limits, position):
+        """limits: joint -> (min, max). position: joint -> last known angle.
+
+        Every controller writes through servo(), so a joint's own travel is
+        enforced here once, instead of in nine places that forgot.
+        """
+        self.limits = {int(k): v for k, v in limits.items()}
+        self.position = position
+
+    def _out_of_travel(self, j, speed):
+        if not self.limits or self.position is None:
+            return False
+        rng = self.limits.get(int(j))
+        if not rng:
+            return False
+        ang = self.position(int(j))
+        if ang is None:
+            return False
+        lo, hi = rng
+        return (ang >= hi and speed > 0) or (ang <= lo and speed < 0)
+
     def servo(self, j, speed, ttl=TTL_S):
+        speed = int(speed)
+        if speed and self._out_of_travel(j, speed):
+            speed = 0        # already at the stop: do not push into it
         with self._lk:
-            self._want[(SERVO, int(j))] = [int(speed), time.time() + ttl]
+            self._want[(SERVO, int(j))] = [speed, time.time() + ttl]
 
     def motor(self, m, speed, ttl=TTL_S):
         with self._lk:

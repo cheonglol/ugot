@@ -11,9 +11,12 @@ export function attachKeys(getJoints) {
   const HOLD = {
     a: ['base', -1], d: ['base', 1],
     q: ['bicep', 1], e: ['bicep', -1],
-    w: ['forearm', 1], s: ['forearm', -1],
     shift: ['wrist', 1], control: ['wrist', -1]
   }
+  // W and S are the arm lift: bicep and forearm move together at a fixed ratio,
+  // so they cannot drift out of step. The server stops them by itself 0.3 s
+  // after the last call, so a lost keyup is harmless.
+  const LIFT = { w: 'extend', s: 'fold' }
   const isField = (t) => ['INPUT', 'SELECT', 'TEXTAREA'].includes((t?.tagName || '').toUpperCase())
   const key = (e) => (e.key || '').toLowerCase()
 
@@ -22,6 +25,12 @@ export function attachKeys(getJoints) {
   }
 
   function start(name) {
+    if (LIFT[name]) {
+      if (timers[name]) return
+      fetch(`/armjog?dir=${LIFT[name]}`).catch(() => {})
+      timers[name] = setInterval(() => fetch(`/armjog?dir=${LIFT[name]}`).catch(() => {}), 200)
+      return
+    }
     const spec = HOLD[name]
     if (!spec) return
     const j = getJoints()?.[spec[0]]
@@ -40,6 +49,7 @@ export function attachKeys(getJoints) {
     if (!timer) return
     clearInterval(timer)
     delete timers[name]
+    if (LIFT[name]) { fetch('/armjog?stop=1').catch(() => {}); return }
     const spec = HOLD[name]
     const j = spec && getJoints()?.[spec[0]]
     if (j) send(j, 0)
@@ -53,7 +63,7 @@ export function attachKeys(getJoints) {
   function down(e) {
     if (isField(e.target)) return
     const k = key(e)
-    if (HOLD[k]) {
+    if (HOLD[k] || LIFT[k]) {
       e.preventDefault()
       start(k)
       return
@@ -68,7 +78,7 @@ export function attachKeys(getJoints) {
 
   function up(e) {
     const k = key(e)
-    if (HOLD[k]) {
+    if (HOLD[k] || LIFT[k]) {
       e.preventDefault()
       stop(k)
     }
