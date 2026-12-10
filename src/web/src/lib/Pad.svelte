@@ -30,9 +30,19 @@
     e.preventDefault()
     set(m, false)
   }
+
+  // losing focus or closing the tab must not leave the wheels running
+  function releaseAll() {
+    held = {}
+    send()
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll() })
+    window.addEventListener('pagehide', releaseAll)
+  }
 </script>
 
-<svelte:window on:keydown={down} on:keyup={up} on:blur={() => { held = {}; send() }} />
+<svelte:window on:keydown={down} on:keyup={up} on:blur={releaseAll} />
 
 <div class="keys">
   <span></span>

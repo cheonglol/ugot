@@ -75,7 +75,7 @@ fastlast = {}                 # (joint, speed) -> monotonic time, to drop duplic
 cmdq = deque(maxlen=64)       # commands for the dedicated writer thread
 held = {}                     # joint -> (speed, since): a latch, not a heartbeat
 helddrive = {"l": 0, "r": 0, "since": 0.0}
-HOLD_MAX = 30.0               # a latch never outlives half a minute without release
+HOLD_MAX = 10.0               # a latch never outlives ten seconds without release
 prof = {}                     # block -> milliseconds, printed every 40 ticks
 batt = {"v": None, "chg": False, "t": 0.0}   # polled every 2 s
 lift = {"cmd": None}                        # requested motor angle delta for the shell
