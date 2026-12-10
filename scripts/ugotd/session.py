@@ -24,7 +24,7 @@ from .state import drive, jog, goal, spin, clamp, tts, ttsq, listen, held, prof
 from .state import batt, lift, flex, hold_req, nudge, watch, manual, last_cmd
 from .state import stops, tiltroll, deadzone, dzcal, level, grab, offsets, liftp, pose_cache
 from .state import roll_guard, announced, charge_cycle, load_flex_poses, discover, drive_group
-from .state import now, BATT_LINES, LOW_LINE, log
+from .state import now, BATT_LINES, LOW_LINE, log, sfx, SOUNDS, NOTES
 
 
 def _poller_session():
@@ -349,6 +349,24 @@ def _poller_session():
                 hold_req["on"] = False
             if want_hold:
                 act.lock_servos((21, 51, 61, 62, 63, 64))
+
+            # a sound effect asked for by the page or a tool
+            with lock:
+                sx = dict(sfx)
+                if sx["kind"]:
+                    sfx["kind"] = None
+            if sx["kind"] == "sound" and sx["name"]:
+                try:
+                    bot.play_sound(sx["name"])
+                    log("sound: %s" % sx["name"])
+                except Exception as e:
+                    log("sound failed: %s" % str(e)[:60])
+            elif sx["kind"] == "tone" and sx["note"]:
+                try:
+                    bot.play_tone(sx["note"], int(sx["beat"]))
+                    log("tone: %s beat %s" % (sx["note"], sx["beat"]))
+                except Exception as e:
+                    log("tone failed: %s" % str(e)[:60])
 
             # volume, applied once when it changes
             with lock:

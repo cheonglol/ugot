@@ -73,6 +73,22 @@ marks = []
 devices = {}
 devices_error = {"n": 0}      # failed discovery calls: an empty bus is not a fact
 hits = {}                     # route -> request count, to see who is driving what
+SOUNDS = {
+    "animal": "bear bird chicken cow dog elephant giraffe horse lion monkey pig "
+              "rhinoceros sealions tiger walrus".split(),
+    "command": "complete cover move received support transfiguration yes".split(),
+    "emotion": ["happy", "yawn", "snoring", "surprise", "acting cute", "angry", "fail",
+                "lose", "doubt", "nonsense", "cheerful", "come and play", "flexin",
+                "london bridge", "yankee doodle"],
+    "machine": ["ambulance", "busy tone", "car horn", "car horn1", "doorbell", "engine",
+                "laser", "meebot", "police car 1", "police car 2", "ringtones", "robot",
+                "telephone call", "touch tone", "wave"],
+}
+NOTES = ["C5", "D5", "E5", "F5", "G5", "A5", "B5", "C6"]
+
+# a sound asked for by the page or by a tool, played by the poller
+sfx = {"kind": None, "name": None, "note": None, "beat": 0}
+
 logs = deque(maxlen=300)      # newest last: what the page shows under the battery
 _logseq = {"n": 0}
 

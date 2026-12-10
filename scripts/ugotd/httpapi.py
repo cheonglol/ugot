@@ -7,6 +7,8 @@ change what the robot is doing.
 
 import json
 import os
+import re
+import urllib.request
 import time
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
@@ -17,10 +19,36 @@ from .state import drive, jog, goal, spin, clamp, tts, ttsq, listen, held
 from .state import batt, lift, flex, hold_req, nudge, stops, tiltroll, deadzone, dzcal, level
 from .state import grab, offsets, liftp, pose_cache, roll_guard, fastlast, TUNE
 from .state import load_flex_poses, drive_group, now, CALIB_FILE, DRIVE_INVERT, clear_motion
-from .state import devices_error, hits, logs, log
+from .state import devices_error, hits, logs, log, sfx, SOUNDS, NOTES, ADDR
 
 
 PAGE_FILE = os.path.join(HERE, "src", "page.html")
+
+
+_SB = {"t": 0.0, "files": []}
+
+
+def _uploaded():
+    """Audio files that are ON the robot, read from its own file server.
+
+    Port 7000 is the robot's FTServer; /userdata/ucode/audio is where
+    play_sound_upload looks. Reading the folder is better than a hand-kept list:
+    whatever ends up in that directory appears on the soundboard.
+    """
+    now_t = time.time()
+    if now_t - _SB["t"] < 5.0:
+        return _SB["files"]
+    files = []
+    try:
+        url = "http://%s:7000/scan/userdata/ucode/audio" % ADDR
+        with urllib.request.urlopen(url, timeout=1.5) as r:
+            html = r.read().decode("utf-8", "replace")
+        names = re.findall(r'/scan/userdata/ucode/audio/([^"/]+)', html)
+        files = sorted({n for n in names if "." in n and not n.startswith(".")})
+    except Exception:
+        files = list(_SB["files"])      # keep the last good list on a blip
+    _SB.update(t=now_t, files=files)
+    return files
 
 
 def page_html():
@@ -446,6 +474,26 @@ class H(BaseHTTPRequestHandler):
                 tiltroll["to"] = None
                 flex["targets"] = None
             self._send(200, json.dumps({"to": to, "targets": {str(k): v for k, v in tgt.items()}}).encode())
+        elif u.path == "/soundboard":
+            self._send(200, json.dumps({"sounds": SOUNDS, "notes": NOTES,
+                                        "files": _uploaded()}).encode())
+        elif u.path == "/sound":
+            name = (q.get("name") or [""])[0].strip()
+            if not name:
+                self._send(400, b'{"error":"name required"}')
+                return
+            with lock:
+                sfx.update(kind="sound", name=name)
+            self._send(200, json.dumps({"sound": name}).encode())
+        elif u.path == "/tone":
+            note = (q.get("note") or ["C5"])[0].upper()
+            try:
+                beat = max(0, min(4, int(float(q.get("beat", ["3"])[0]))))
+            except ValueError:
+                beat = 3
+            with lock:
+                sfx.update(kind="tone", note=note, beat=beat)
+            self._send(200, json.dumps({"note": note, "beat": beat}).encode())
         elif u.path == "/log":
             try:
                 since = int(float(q.get("since", ["0"])[0]))

@@ -54,3 +54,8 @@ canvas { width:100%; display:block; background:var(--panel); border-radius:6px }
   line-height: 1.35;
 }
 .logline { white-space: pre-wrap; word-break: break-word; }
+
+/* soundboard: one button per file on the robot */
+.sb { margin-top: .6em; }
+.sbgrid { display: flex; flex-wrap: wrap; gap: .35em; }
+.sbgrid .chip { padding: .25em .6em; }

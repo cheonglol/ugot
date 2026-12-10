@@ -5,6 +5,7 @@
   import Pad from './lib/Pad.svelte'
   import Nudges from './lib/Nudges.svelte'
   import Calib from './lib/Calib.svelte'
+  import Soundboard from './lib/Soundboard.svelte'
   import { attachKeys } from './lib/keys.js'
 
   let say = '', heard = 'mic muted'
@@ -79,6 +80,7 @@
         <div class="logline k">nothing yet</div>
       {/each}
     </div>
+    <Soundboard />
   </div>
 
   <div class="col">
