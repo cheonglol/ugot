@@ -19,7 +19,8 @@ The bus keeps a small log of what it last sent, which is what the page shows as
 import threading
 import time
 
-RESEND_S = 0.25   # a held speed is re-sent this often; the firmware times out idle ones
+RESEND_S = 0.08   # a held speed is re-sent this often; the firmware stops
+                  # moving after ~150 ms without a command (measured)
 TTL_S = 0.30      # an intent older than this is dead, and its device is stopped
 
 SERVO = "s"
