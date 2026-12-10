@@ -5,13 +5,16 @@ import threading
 from http.server import ThreadingHTTPServer
 
 from .httpapi import H
-from .session import poller, camera_loop, _release_everything
+from .session import poller, writer, camera_loop, _release_everything
 from .state import LOGPATH, PORT, stop_event
 
 
 def main():
     threading.Thread(target=poller, daemon=True).start()
-    threading.Thread(target=camera_loop, daemon=True).start()
+    threading.Thread(target=writer, daemon=True).start()
+    # camera_loop is not started: a second gRPC client makes the servo
+    # reads come back empty on this controller (measured), and the arm needs
+    # its feedback more than the page needs 13 fps
     print("log:", LOGPATH)
     print("serving on http://localhost:%d/" % PORT)
     # 0.0.0.0 because the robot fetches audio from this server by URL

@@ -11,13 +11,16 @@ export function attachKeys(getJoints) {
   const HOLD = {
     a: ['base', -1], d: ['base', 1],
     q: ['bicep', 1], e: ['bicep', -1],
-    r: ['forearm', 1], f: ['forearm', -1],
+    w: ['forearm', 1], s: ['forearm', -1],
     shift: ['wrist', 1], control: ['wrist', -1]
   }
-  /* w/s are the arm lift: bicep and forearm from one route, and measured at a
-     full battery they move opposite ways (+60 / -48), so they no longer feel
-     like q/e which moves the bicep alone. */
-  const LIFT = { w: 'extend', s: 'fold' }
+  /* Three separate things, on purpose:
+       q / e   bicep alone
+       w / s   forearm alone
+       z / x   both together, the gripper arm moving as one
+     q/e and w/s kept feeling identical because both drove the bicep. Only z/x
+     does that now. */
+  const LIFT = { z: 'extend', x: 'fold' }
   const isField = (t) => ['INPUT', 'SELECT', 'TEXTAREA'].includes((t?.tagName || '').toUpperCase())
   const key = (e) => (e.key || '').toLowerCase()
 

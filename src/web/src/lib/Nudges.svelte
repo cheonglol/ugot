@@ -9,8 +9,8 @@
     { label: 'tilt',     tilt: true, keys: [['[', 1], [']', -1]] },   // 4 deg of roll each
     { label: 'neck',     role: 'base',    keys: [['a', -1], ['d', 1]] },
     { label: 'bicep',    role: 'bicep',   keys: [['q', 1], ['e', -1]] },
-    { label: 'arm lift', lift: true,      keys: [] },
-    { label: 'forearm',  role: 'forearm', keys: [['r', 1], ['f', -1]] },
+    { label: 'forearm',  role: 'forearm', keys: [['w', 1], ['s', -1]] },
+    { label: 'arm lift', lift: true,      keys: [['z', 1], ['x', -1]] },
     { label: 'wrist',    role: 'wrist',   keys: [['shift', 1], ['ctrl', -1]] }
   ]
 

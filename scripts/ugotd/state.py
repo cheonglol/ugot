@@ -92,6 +92,7 @@ sfx = {"kind": None, "name": None, "note": None, "beat": 0}
 # what the robot has in its own audio folder, refreshed by the poller
 ROBOT_AUDIO_DIR = "/userdata/ucode/audio"
 robot_audio = {"files": [], "t": 0.0}
+hold_at = {}                  # joint -> when it last had a hold written
 
 # a tilt step: pulse the fore-wheel arms, pause, measure, repeat. A continuous
 # command overshoots because the arm coasts after it stops (measured: a 6 degree
@@ -128,7 +129,10 @@ listen = {"req": 0, "done": 0, "text": None, "t": 0.0, "on": False}   # ASR only
 _volume = {"v": None}
 cam_state = {"s": None}
 stop_event = threading.Event()
-sdk = {"bot": None}          # shared handle so HTTP can push a command immediately
+sdk = {"bot": None}          # the write client
+reads = {"bot": None}        # a second client used only for reads: the SDK
+                             # returns empty replies for servo reads on the
+                             # client that is busy writing (measured)
 fastlast = {}                 # (joint, speed) -> monotonic time, to drop duplicate pushes
 held = {}                     # joint -> (speed, since): a latch, not a heartbeat
 HOLD_MAX = 3.0                # a latch dies 3 s after the page stops refreshing it

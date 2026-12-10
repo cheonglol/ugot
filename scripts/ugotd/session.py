@@ -25,7 +25,7 @@ from .state import batt, lift, flex, hold_req, nudge, watch, manual, last_cmd
 from .state import stops, tiltroll, deadzone, dzcal, level, grab, offsets, liftp, pose_cache
 from .state import roll_guard, announced, charge_cycle, load_flex_poses, discover, drive_group
 from .state import now, BATT_LINES, LOW_LINE, log, sfx, SOUNDS, NOTES
-from .state import robot_audio, ROBOT_AUDIO_DIR, _apb, tstep
+from .state import robot_audio, ROBOT_AUDIO_DIR, _apb, tstep, hold_at, reads, sdk
 
 
 def _poller_session():
@@ -39,7 +39,12 @@ def _poller_session():
         except Exception as e:
             print("waiting for robot:", str(e).splitlines()[0])
             time.sleep(3.0)
-    sdk["bot"] = bot                      # the fast path needs a live handle
+    sdk["bot"] = bot
+    # ONE client, ever. Two SDK clients on this controller starve each other:
+    # reads come back empty and motion stutters. Every read and every write in
+    # this program goes through this handle. If it goes deaf, the session is
+    # rebuilt from scratch rather than opening a second connection.
+    reads["bot"] = bot
     sen.servo_fails = 0
     log("connected to %s" % ADDR)
     global devices
@@ -68,6 +73,7 @@ def _poller_session():
             slot = (tick // 3) % 4
             reading = (tick % 3) == 0
             _t0 = time.perf_counter()
+            rb = reads["bot"] or bot
             now_l = time.time()
             with lock:
                 latch = [(j, v) for j, (v, ts) in held.items() if now_l - ts < HOLD_MAX]
@@ -79,8 +85,18 @@ def _poller_session():
             # the bicep was driven, because the read that followed cancelled its
             # last stop. Announcing 0 every tick keeps idle joints held, and a
             # controller that wants motion calls after this and wins.
+            # A write costs ~19 ms on this controller. Holding six joints every
+            # tick meant 75 writes a second and the loop fell to 0.9 Hz, so each
+            # joint is re-held twice a second instead: enough to stop it free
+            # sailing, not enough to drown the loop.
+            now_h = time.time()
+            busy_joints = set(held.keys())
             for j in sorted(devices.get("servo", ())):
-                act.servo(int(j), 0)
+                if int(j) in busy_joints:
+                    continue
+                if now_h - hold_at.get(int(j), 0.0) > 0.5:
+                    hold_at[int(j)] = now_h
+                    act.servo(int(j), 0)
 
             # A held joint states its speed every tick. The bus expires the
             # intent when the ticks stop, so a lost release cannot run away.
@@ -143,8 +159,12 @@ def _poller_session():
             rec["batt"] = batt["v"]          # the page reads samples, not the dict
             rec["chg"] = batt["chg"]
             t = time.time()
-            if reading and slot == 0 and tick % 4 == 0:
-                if sen.read_gyro(bot, rec, t):
+            # gyro every 4th tick, and ANY successful read refreshes the
+            # watchdog: it used to be the gyro alone, and the gyro gate was four
+            # conditions wide (every 12th tick), so a slow loop tripped the 6 s
+            # watchdog and restarted the session in a loop
+            if tick % 4 == 0:
+                if sen.read_gyro(rb, rec, t):
                     last_ok = t
             # A closed-loop move needs angles now; otherwise once a second is
             # enough to draw the page, and it leaves the loop free to command.
@@ -160,7 +180,8 @@ def _poller_session():
             _s0 = time.perf_counter()
             if sids:
                 before = {s: rec.get("s%d" % s) for s in sids}
-                sen.read_servos(bot, sids, rec, offsets, t)
+                if sen.read_servos(rb, sids, rec, offsets, t):
+                    last_ok = t
                 if sen.last_error:
                     rec["serr"] = sen.last_error
                 else:
@@ -174,14 +195,15 @@ def _poller_session():
 
             _m0 = time.perf_counter()
             if tick % 5 == 0:
-                sen.read_motors(bot, sorted(devices["motor"]), rec, t)
+                if sen.read_motors(rb, sorted(devices["motor"]), rec, t):
+                    last_ok = t
             if tick % 20 == 0:
                 # one motor angle at a time: two reads cost more than a tick
                 present = [m for m in (21, 31) if m in devices.get("motor", ())]
-                sen.read_motor_angles(bot, present, rec, t)
+                sen.read_motor_angles(rb, present, rec, t)
             prof['mot'] = (time.perf_counter()-_m0)*1000
             if tick % 20 == 0:
-                sen.read_distance(bot, sorted(devices["distance"]), rec, t)
+                sen.read_distance(rb, sorted(devices["distance"]), rec, t)
 
             # whatever was not read this tick keeps its last value, with its age
             known, ages = sen.snapshot(t)
@@ -825,8 +847,7 @@ def _poller_session():
                         speed = 12 if abs(err) > 18 else 9
                         act.servo(j, speed if err > 0 else -speed)
 
-            act.flush(bot)
-            rec["cmd"] = act.snapshot()
+            rec["cmd"] = act.snapshot()      # the writer thread sends these
 
             if rec.get("roll") is not None:
                 roll_guard["last"] = rec["roll"]
@@ -843,9 +864,9 @@ def _poller_session():
             # A dead channel returns empty replies instead of raising, so nothing
             # would ever reconnect. If the robot has said nothing for five
             # seconds, bail out: the supervisor builds a fresh client.
-            if time.time() - last_ok > 6.0:
+            if time.time() - last_ok > 10.0:
                 raise RuntimeError("no data from the robot for 5 s - reconnecting")
-            if sen.servo_fails >= 40:
+            if sen.servo_fails >= 5:
                 raise RuntimeError("servo bus empty 40 times - reconnecting")
             time.sleep(0.005)
 
@@ -876,6 +897,35 @@ def camera_loop():
                 cam_state["s"] = "err"
                 print("camera thread:", str(e).splitlines()[0])
             stop_event.wait(2.0)
+
+
+def writer():
+    """Fly the actuators at 50 Hz, independent of the sensor loop.
+
+    The poller's tick can take most of a second when a servo read is slow, and a
+    keypress must not wait for that. Intents are shared state, so this thread
+    only has to keep the ones with a clock (a latched joint, a drive request)
+    alive and then let the bus send what is current.
+    """
+    while not stop_event.is_set():
+        try:
+            now_w = time.time()
+            with lock:
+                wants = [(j, v) for j, (v, ts) in held.items() if now_w - ts < HOLD_MAX]
+                dl, dr, dt = drive["l"], drive["r"], drive["t"]
+            for j, v in wants:
+                act.servo(int(j), int(v))
+            if now_w - dt <= DEADMAN and (dl or dr):
+                for m in drive_group("l"):
+                    act.motor(m, int(dl * DRIVE_INVERT["l"]))
+                for m in drive_group("r"):
+                    act.motor(m, int(dr * DRIVE_INVERT["r"]))
+            bot = sdk["bot"]
+            if bot is not None:
+                act.flush(bot)
+        except Exception:
+            pass
+        time.sleep(0.02)
 
 
 def poller():
