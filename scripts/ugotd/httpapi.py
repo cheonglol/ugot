@@ -116,6 +116,7 @@ class H(BaseHTTPRequestHandler):
             with lock:
                 tts["text"] = text[:400]
                 tts["voice"] = 1 if voice == "1" else 0
+            log("say voice=%d: %s" % (tts["voice"], text[:60]))
             self._send(200, json.dumps({"queued": text[:80], "voice": tts["voice"]}).encode())
         elif u.path == "/lift":
             # removed: this drove motors 21 and 31 straight to an angle, which are
