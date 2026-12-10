@@ -265,9 +265,13 @@ def _poller_session():
                     if tick % 2:
                         sent = 0
                 if ang is not None:
-                    for (stop_ang, stop_dir) in stops.get(int(j), ()):
+                    for entry in stops.get(int(j), ()):
+                        stop_ang, stop_dir = entry[0], entry[1]
+                        born = entry[2] if len(entry) > 2 else 0.0
+                        if born and time.time() - born > 90.0:
+                            continue              # old stall: the load has changed
                         if stop_dir * sent > 0 and abs(ang - stop_ang) < 3.0:
-                            sent = 0          # it stalled here before: do not try again
+                            sent = 0          # it stalled here just now: do not retry
                     if ang >= C.SERVO_MAX and sent > 0:
                         sent = 0
                     elif ang <= C.SERVO_MIN and sent < 0:
@@ -310,7 +314,7 @@ def _poller_session():
                     entry = watch.pop(j, None)
                     was = entry[3] if entry and len(entry) > 3 else 0
                     rec.setdefault("stalled", []).append(j)
-                    stops.setdefault(int(j), []).append((cur, 1 if was > 0 else -1))
+                    stops.setdefault(int(j), []).append((cur, 1 if was > 0 else -1, time.time()))
                     log("stall guard: joint %d stopped at %.0f" % (j, cur))
 
             # fine trim: move one joint by a degree or two and stop there

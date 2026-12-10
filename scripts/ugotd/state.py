@@ -233,6 +233,7 @@ def clear_motion():
         tiltroll["to"] = None
         spin["m"] = None
         lift["cmd"] = None
+        stops.clear()          # a stall at 4% battery is not a fact at 90%
         drive["l"] = drive["r"] = 0
         drive["t"] = time.time()
 

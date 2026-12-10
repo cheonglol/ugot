@@ -89,6 +89,9 @@ class Sensors:
                 continue
             off = offsets.get(k, 0.0)
             val = float(got[k]) - off if off else float(got[k])
+            # the controller reports past +-180 and does not wrap: 61 read 250
+            # where it meant -110, so every limit check was comparing nonsense
+            val = ((val + 180.0) % 360.0) - 180.0
             self.put("s%d" % s, val, now)
             rec["s%d" % s] = val
         return True
