@@ -5,11 +5,16 @@
   import Pad from './lib/Pad.svelte'
   import Nudges from './lib/Nudges.svelte'
   import Calib from './lib/Calib.svelte'
+  import { attachKeys } from './lib/keys.js'
 
   let say = '', heard = 'mic muted'
   const BUILD = '__BUILD__'
 
-  onMount(() => { loadConfig(); startPolling(300) })
+  onMount(() => {
+    loadConfig(); startPolling(300)
+    const detach = attachKeys(() => $cfg?.joints)
+    return detach
+  })
 
   $: s = $data ? lastSample($data) : null
 

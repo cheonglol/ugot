@@ -141,6 +141,13 @@ def now():
     return round(time.time() - t0, 3)
 
 
+def drive_group(side):
+    """Only motors that are actually on the bus; a missing one must not block the rest."""
+    want = DRIVE_MOTORS[side]
+    present = set(devices.get("motor", ()))
+    return [m for m in want if m in present] or []
+
+
 def discover(bot):
     found = {"servo": set(), "motor": set(), "distance": set()}
     try:
@@ -172,6 +179,7 @@ def _poller_session():
         except Exception as e:
             print("waiting for robot:", str(e).splitlines()[0])
             time.sleep(3.0)
+    sdk["bot"] = bot                      # the fast path needs a live handle
     global devices
     devices = discover(bot)
     last_refresh = time.time()
@@ -1359,9 +1367,9 @@ class H(BaseHTTPRequestHandler):
             b = sdk.get("bot"); ok = False
             if b is not None:
                 try:
-                    for m in DRIVE_MOTORS["l"]:
+                    for m in drive_group("l"):
                         b.turn_motor_speed(m, int(L * DRIVE_INVERT["l"]))
-                    for m in DRIVE_MOTORS["r"]:
+                    for m in drive_group("r"):
                         b.turn_motor_speed(m, int(R * DRIVE_INVERT["r"]))
                     ok = True
                 except Exception:
