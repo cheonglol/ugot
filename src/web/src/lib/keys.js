@@ -10,7 +10,7 @@ export function attachKeys(getJoints) {
   const timers = {}
   /* Speed per joint, not one number for all. The arm joints are loaded and sit
      on servos that ignore anything under ~10; 20 was too polite to be twitchy. */
-  const SPEED = { base: 25, bicep: 50, forearm: 45, wrist: 30 }
+  const SPEED = { base: 25, bicep: 50, forearm: 45, wrist: 20 }   // wrist moves little and holds the vice
   const HOLD = {
     a: ['base', -1], d: ['base', 1],
     q: ['bicep', 1], e: ['bicep', -1],

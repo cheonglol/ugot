@@ -109,33 +109,48 @@ class Actuators:
             locks, self._locks = self._locks, []
 
         written = 0
+        # One call per (kind, speed) group. The SDK takes a list, and a call costs
+        # 19-37 ms: four wheels written one at a time started up to 100 ms apart,
+        # which is the "not all wheels at once" you can feel.
+        groups = {}
         for (kind, dev), speed in todo:
+            groups.setdefault((kind, speed), []).append(dev)
+        for (kind, speed), devs in groups.items():
             try:
+                target = devs[0] if len(devs) == 1 else devs
                 if kind == SERVO:
-                    bot.turn_servo_speed(dev, speed)
+                    bot.turn_servo_speed(target, speed)
                 else:
-                    bot.turn_motor_speed(dev, speed)
+                    bot.turn_motor_speed(target, speed)
                 with self._lk:
-                    self._sent[(kind, dev)] = [speed, now]
-                    self._sent_at[(kind, dev)] = now
-                written += 1
+                    for dev in devs:
+                        self._sent[(kind, dev)] = [speed, now]
+                        self._sent_at[(kind, dev)] = now
+                written += len(devs)
             except Exception as e:
                 with self._lk:
                     self.errors += 1
-                    self.last_error = "%s %s: %s" % (kind, dev, str(e)[:60])
+                    self.last_error = "%s %s: %s" % (kind, devs, str(e)[:60])
 
+        stop_groups = {}
         for kind, dev in stopping:
+            stop_groups.setdefault(kind, []).append(dev)
+        for kind, devs in stop_groups.items():
+            target = devs[0] if len(devs) == 1 else devs
             try:
                 if kind == SERVO:
-                    bot.turn_servo_speed(dev, 0)
-                    bot.stop_servo(dev, lock=False)
+                    bot.turn_servo_speed(target, 0)
+                    for dev in devs:
+                        bot.stop_servo(dev, lock=False)
                 else:
-                    bot.turn_motor_speed(dev, 0)
-                    bot.stop_motor(dev, lock=False)
+                    bot.turn_motor_speed(target, 0)
+                    for dev in devs:
+                        bot.stop_motor(dev, lock=False)
                 with self._lk:
-                    self._sent[(kind, dev)] = [0, now]
-                    self._sent_at[(kind, dev)] = now
-                written += 1
+                    for dev in devs:
+                        self._sent[(kind, dev)] = [0, now]
+                        self._sent_at[(kind, dev)] = now
+                written += len(devs)
             except Exception:
                 with self._lk:
                     self.errors += 1
