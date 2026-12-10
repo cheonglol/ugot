@@ -14,11 +14,10 @@ export function attachKeys(getJoints) {
     r: ['forearm', 1], f: ['forearm', -1],
     shift: ['wrist', 1], control: ['wrist', -1]
   }
-  /* One key pair, one joint. w/s used to drive the bicep and forearm together
-     while q/e drove the bicep alone, so both pairs rotated the same thing and
-     the arm felt like one key. The coordinated lift stays on the page buttons;
-     the keyboard gives every joint its own pair. */
-  const LIFT = {}
+  /* w/s are the arm lift: bicep and forearm from one route, and measured at a
+     full battery they move opposite ways (+60 / -48), so they no longer feel
+     like q/e which moves the bicep alone. */
+  const LIFT = { w: 'extend', s: 'fold' }
   const isField = (t) => ['INPUT', 'SELECT', 'TEXTAREA'].includes((t?.tagName || '').toUpperCase())
   const key = (e) => (e.key || '').toLowerCase()
 
