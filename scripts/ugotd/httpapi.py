@@ -895,7 +895,9 @@ class H(BaseHTTPRequestHandler):
                                    "held": {str(k): v[0] for k, v in held.items()},
                                    "drive": [drive["l"], drive["r"]],
                                    "cam_age": round(time.time() - jpeg["t"], 2) if jpeg["t"] else None,
-                                   "cam_n": jpeg.get("n", 0)},
+                                   "cam_n": jpeg.get("n", 0),
+                                   "write_errors": act.errors,
+                                   "last_write_error": act.last_error},
                            "devices": {k: sorted(v) for k, v in devices.items()},
                            "cam_t": round(jpeg["t"], 2), "tune": dict(TUNE),
                            "vice": clamp.get("status")}

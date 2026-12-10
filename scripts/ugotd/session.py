@@ -26,6 +26,7 @@ from .state import stops, tiltroll, deadzone, dzcal, level, grab, offsets, liftp
 from .state import roll_guard, announced, charge_cycle, load_flex_poses, discover, drive_group
 from .state import now, BATT_LINES, LOW_LINE, log, sfx, SOUNDS, NOTES
 from .state import robot_audio, ROBOT_AUDIO_DIR, _apb, tstep, hold_at, reads, sdk
+from .state import last_sensor_read
 
 
 def _poller_session():
@@ -163,20 +164,40 @@ def _poller_session():
             # watchdog: it used to be the gyro alone, and the gyro gate was four
             # conditions wide (every 12th tick), so a slow loop tripped the 6 s
             # watchdog and restarted the session in a loop
-            if tick % 4 == 0:
+            if tick % 4 == 0 and not skip_reads:
                 if sen.read_gyro(rb, rec, t):
                     last_ok = t
             # A closed-loop move needs angles now; otherwise once a second is
             # enough to draw the page, and it leaves the loop free to command.
+            with lock:
+                dl_, dr_, dt_ = drive["l"], drive["r"], drive["t"]
+            moving = (time.time() - dt_ <= DEADMAN and (dl_ or dr_)) or bool(held)
+            # While anything is being driven, no reads at all. A read takes the
+            # one connection for 50-500 ms, and a servo that hears nothing for
+            # 150 ms stops: that is the stutter in the wheels and the forearm
+            # that would not move. Telemetry resumes the moment motion stops.
+            if moving:
+                busy_for_reads = False
+                skip_reads = True
+            else:
+                skip_reads = False
             busy = (bool(goal.get("queue")) or bool(flex.get("targets"))
                     or tiltroll.get("to") is not None or bool(grab.get("targets"))
                     or bool(nudge) or bool(held)
                     or any(d.get("target") for d in jog.values()))
+            # A read blocks the write path on the single client, so while the
+            # machine is actually moving the servos are read once a second: the
+            # wheels get a smooth stream instead of a stall per read cycle.
+            if not skip_reads:
+                busy_for_reads = busy
+                last_sensor_read["t"] = time.time()
             # A servo-angle read cancels the speed command it is interleaved
             # with (measured: reads every 40 ms moved the joint 0 deg, every
             # 200 ms moved it 67). So read at 5 Hz while moving, 2.5 Hz idle.
-            sids = sorted(devices["servo"]) if (
-                (busy and tick % 5 == 0) or (not busy and tick % 10 == 0)) else []
+            sids = [] if skip_reads else (
+                sorted(devices["servo"]) if (
+                    (busy_for_reads and tick % 5 == 0)
+                    or (not busy_for_reads and tick % 10 == 0)) else [])
             _s0 = time.perf_counter()
             if sids:
                 before = {s: rec.get("s%d" % s) for s in sids}

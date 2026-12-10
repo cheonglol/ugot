@@ -109,8 +109,10 @@ class Sensors:
         for m in ids:
             k = str(m)
             if k in spd:
-                self.put("m%d" % m, spd[k], now)
-                rec["m%d" % m] = spd[k]
+                from .state import MOTOR_READ_SIGN
+                val = spd[k] * MOTOR_READ_SIGN.get(int(m), 1)
+                self.put("m%d" % m, val, now)
+                rec["m%d" % m] = val
                 ok = True
         return ok
 

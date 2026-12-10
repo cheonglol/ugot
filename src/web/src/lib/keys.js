@@ -8,6 +8,9 @@
  */
 export function attachKeys(getJoints) {
   const timers = {}
+  /* Speed per joint, not one number for all. The arm joints are loaded and sit
+     on servos that ignore anything under ~10; 20 was too polite to be twitchy. */
+  const SPEED = { base: 25, bicep: 50, forearm: 45, wrist: 30 }
   const HOLD = {
     a: ['base', -1], d: ['base', 1],
     q: ['bicep', 1], e: ['bicep', -1],
@@ -40,12 +43,12 @@ export function attachKeys(getJoints) {
     const j = getJoints()?.[spec[0]]
     if (!j) return
     if (timers[name]) return            // key repeat must not restart the latch
-    const s = 20 * spec[1]
+    const s = (SPEED[spec[0]] || 25) * spec[1]
     send(j, s)
     timers[name] = setInterval(() => {
       if (!document.hasFocus()) { stopAll(); return }
       send(j, s)
-    }, 120)
+    }, 200)
   }
 
   function stop(name) {

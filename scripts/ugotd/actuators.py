@@ -35,6 +35,7 @@ class Actuators:
         self._locks = []     # joints to hold with the servo lock on
         self._sent_at = {}   # (kind, dev) -> when the last write landed
         self.errors = 0      # writes that raised since the last clean flush
+        self.last_error = None
         self.limits = {}     # joint -> (min, max) travel, from config
         self.position = None  # callable(joint) -> last known angle, or None
 
@@ -118,9 +119,10 @@ class Actuators:
                     self._sent[(kind, dev)] = [speed, now]
                     self._sent_at[(kind, dev)] = now
                 written += 1
-            except Exception:
+            except Exception as e:
                 with self._lk:
                     self.errors += 1
+                    self.last_error = "%s %s: %s" % (kind, dev, str(e)[:60])
 
         for kind, dev in stopping:
             try:

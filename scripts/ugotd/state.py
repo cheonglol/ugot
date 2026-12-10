@@ -58,6 +58,10 @@ DRIVE_MOTORS = {"l": list(C.DRIVE_L), "r": list(C.DRIVE_R)}
 # backwards and turning was reversed. Values here are the server-side polarity,
 # so a client sending +speed means "that side forward".
 DRIVE_INVERT = {"l": -1, "r": -1}
+# What a motor REPORTS is mirrored too, and asymmetrically: a forward drive reads
+# negative on the left pair and positive on the right. Reported speeds are
+# multiplied by this so all four read the same way and can be compared.
+MOTOR_READ_SIGN = {21: -1, 31: -1, 41: 1, 51: 1}
 
 # scripts/ugotd/state.py -> repo root, where poses/ and runs/ live
 HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -93,6 +97,7 @@ sfx = {"kind": None, "name": None, "note": None, "beat": 0}
 ROBOT_AUDIO_DIR = "/userdata/ucode/audio"
 robot_audio = {"files": [], "t": 0.0}
 hold_at = {}                  # joint -> when it last had a hold written
+last_sensor_read = {"t": 0.0}  # when the servos were last read
 
 # a tilt step: pulse the fore-wheel arms, pause, measure, repeat. A continuous
 # command overshoots because the arm coasts after it stops (measured: a 6 degree
@@ -135,7 +140,9 @@ reads = {"bot": None}        # a second client used only for reads: the SDK
                              # client that is busy writing (measured)
 fastlast = {}                 # (joint, speed) -> monotonic time, to drop duplicate pushes
 held = {}                     # joint -> (speed, since): a latch, not a heartbeat
-HOLD_MAX = 3.0                # a latch dies 3 s after the page stops refreshing it
+HOLD_MAX = 15.0               # a latch dies 15 s after the page stops refreshing it.
+                              # 3 s was too short: when a poll reply was slow the page
+                              # could not refresh in time and a held key just stopped.
 prof = {}                     # block -> milliseconds, printed every 40 ticks
 batt = {"v": None, "chg": False, "t": 0.0}   # polled every 2 s
 lift = {"cmd": None}                        # requested motor angle delta for the shell
