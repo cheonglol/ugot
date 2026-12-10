@@ -6,7 +6,7 @@
      a fixed ratio), a/d the neck, shift/ctrl the wrist, [ ] the fore-wheel tilt.
      The forearm has its own keys (r/f) as well as moving with w/s in a lift. */
   const ROWS = [
-    { label: 'tilt',     tilt: true, keys: [['[', 1], [']', -1]] },
+    { label: 'tilt',     tilt: true, keys: [['[', 1], [']', -1]] },   // 4 deg of roll each
     { label: 'neck',     role: 'base',    keys: [['a', -1], ['d', 1]] },
     { label: 'bicep',    role: 'bicep',   keys: [['q', 1], ['e', -1]] },
     { label: 'arm lift', lift: true,      keys: [] },
@@ -57,7 +57,7 @@
     <span class="k" style="min-width:62px">{r.label}</span>
     {#each r.keys as [label, sign]}
       {#if r.tilt}
-        <button class="chip" on:click={() => fetch(`/tilt?to=${sign > 0 ? 'up' : 'flat'}`).catch(() => {})}>{label}</button>
+        <button class="chip" on:click={() => fetch(`/level?trim=${sign}`).catch(() => {})}>{label}</button>
       {:else if r.lift}
         <button class="chip"
           on:pointerdown={() => startLift(sign)}
@@ -71,8 +71,8 @@
       {/if}
     {/each}
     {#if r.tilt}
-      <button on:click={() => fetch('/tilt?to=up')}>up</button>
-      <button on:click={() => fetch('/tilt?to=flat')}>flat</button>
+      <button on:click={() => fetch('/level?trim=5')}>+5</button>
+      <button on:click={() => fetch('/level?set=0')}>level</button>
     {:else if r.lift}
       <button on:click={() => startLift(1)}>extend</button>
       <button on:click={() => startLift(-1)}>fold</button>

@@ -103,6 +103,12 @@ stops = {}           # joint -> list of (angle, direction) where it has stalled 
 tiltroll = {"to": None, "t0": 0.0}   # tilt commanded in degrees of ROLL, not arm angle
 deadzone = {}                         # lever angle where real tilt starts
 dzcal = {"on": False, "phase": None, "t0": 0.0, "roll0": None}   # self-calibration run
+# Suspension. Off until asked, because an unbounded leveller can lift the
+# chassis off the ground. Each correction is a short pulse, the direction is
+# measured, and it gives up after a few tries.
+level = {"on": False, "set": 0.0, "sign": None, "phase": "idle", "t": 0.0,
+         "p0": None, "pulse_until": 0.0, "pulses": 0, "last_err": None,
+         "limit": 8}
 grab = {"targets": None, "t0": 0.0, "T": 2.0, "joints": tuple(C.LIFT_JOINTS)}   # arm only: no wrist, no tilt   # synchronised move
 CALIB_FILE = os.path.join(HERE, "poses", "calib.json")
 try:

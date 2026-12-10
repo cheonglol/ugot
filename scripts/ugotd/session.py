@@ -22,7 +22,7 @@ from .state import DRIVE_INVERT, DRIVE_ACCEL, JOG_ACCEL, JOG_KICK, JOG_FAST, GRA
 from .state import TUNE, C, act, sen, lock, stop_event, buf, marks, devices, jpeg
 from .state import drive, jog, goal, spin, clamp, tts, ttsq, listen, held, prof
 from .state import batt, lift, flex, hold_req, nudge, watch, manual, last_cmd
-from .state import stops, tiltroll, deadzone, dzcal, grab, offsets, liftp, pose_cache
+from .state import stops, tiltroll, deadzone, dzcal, level, grab, offsets, liftp, pose_cache
 from .state import roll_guard, announced, charge_cycle, load_flex_poses, discover, drive_group
 from .state import now, BATT_LINES, LOW_LINE
 
@@ -465,6 +465,56 @@ def _poller_session():
                     else:
                         act.servo(int(C.J_TILT_L), -14)
                         act.servo(int(C.J_TILT_R), 14)
+
+            # Suspension: hold pitch near a set point with short pulses of the
+            # fore-wheel arms. Every correction is bounded - one pulse at a time,
+            # a measured direction, a hard limit on attempts - because an earlier
+            # version drove the arms far enough to lift the chassis off the floor.
+            with lock:
+                lv = dict(level)
+            others = (tiltroll["to"] is not None or flex.get("targets")
+                      or grab.get("targets") or bool(nudge))
+            if lv["on"] and not others:
+                pitch = rec.get("pitch")
+                roll = rec.get("roll")
+                now_lv = time.time()
+                if pitch is None or not sen.fresh("pitch"):
+                    pass
+                elif (abs(pitch - lv["set"]) > 20.0 or (roll is not None and abs(roll) > 25.0)):
+                    with lock:          # thrown over: stop trying, this is not level
+                        level["on"] = False
+                    print("level: switched off, attitude %.1f pitch %.1f roll" % (pitch, roll or 0))
+                elif now_lv < lv["pulse_until"]:
+                    sp = 8 * (1 if lv["p0"] else 1)
+                    d = lv["sign"] if lv["sign"] else 1
+                    act.servo(int(C.J_TILT_L), d * sp)
+                    act.servo(int(C.J_TILT_R), -d * sp)
+                elif now_lv - lv["t"] >= 0.7:
+                    err = lv["set"] - pitch
+                    if abs(err) <= 1.5:
+                        act.servo(int(C.J_TILT_L), 0)
+                        act.servo(int(C.J_TILT_R), 0)
+                        with lock:
+                            level.update(sign=None, phase="idle", pulses=0, last_err=err)
+                    elif lv["pulses"] >= lv["limit"]:
+                        act.servo(int(C.J_TILT_L), 0)
+                        act.servo(int(C.J_TILT_R), 0)
+                        with lock:
+                            level.update(on=False, pulses=0)
+                        print("level: gave up after %d pulses, pitch %.1f" % (lv["limit"], pitch))
+                    elif lv["sign"] is None:
+                        with lock:
+                            level.update(sign=1, phase="probe", p0=pitch,
+                                         t=now_lv, pulse_until=now_lv + 0.15)
+                        act.servo(int(C.J_TILT_L), 8)
+                        act.servo(int(C.J_TILT_R), -8)
+                    else:
+                        d = lv["sign"] * (1 if err > 0 else -1)
+                        with lock:
+                            level.update(t=now_lv, pulse_until=now_lv + 0.15,
+                                         pulses=lv["pulses"] + 1, last_err=err)
+                        act.servo(int(C.J_TILT_L), d * 8)
+                        act.servo(int(C.J_TILT_R), -d * 8)
 
             # time-synchronised move: every joint travels its own distance in the
             # same wall-clock time, so they arrive together like a grabber.

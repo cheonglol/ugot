@@ -72,8 +72,10 @@ export function attachKeys(getJoints) {
     }
     if (e.ctrlKey || e.metaKey) return      // a shortcut, not a robot command
     if (k === 'alt') { e.preventDefault(); fetch('/clamp?state=open').catch(() => {}); return }
-    if (k === '[') fetch('/tilt?to=up').catch(() => {})
-    else if (k === ']') fetch('/tilt?to=flat').catch(() => {})
+    // [ and ] trim the resting angle by a degree. The suspension then drifts
+    // the arms there slowly; nothing snaps.
+    else if (k === '[') fetch('/level?trim=1').catch(() => {})
+    else if (k === ']') fetch('/level?trim=-1').catch(() => {})
     else if (k === ' ') { e.preventDefault(); fetch('/clamp?state=close').catch(() => {}) }
     else if (k === 'n') fetch('/neutral').catch(() => {})
   }

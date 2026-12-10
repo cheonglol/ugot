@@ -14,7 +14,7 @@ from urllib.parse import urlparse, parse_qs
 from .state import *      # shared dicts: mutated in place, never rebound
 from .state import _volume, HERE, BUILD_ID, C, act, sen, lock, buf, devices, jpeg
 from .state import drive, jog, goal, spin, clamp, tts, ttsq, listen, held
-from .state import batt, lift, flex, hold_req, nudge, stops, tiltroll, deadzone, dzcal
+from .state import batt, lift, flex, hold_req, nudge, stops, tiltroll, deadzone, dzcal, level
 from .state import grab, offsets, liftp, pose_cache, roll_guard, fastlast, TUNE
 from .state import load_flex_poses, drive_group, now, CALIB_FILE, DRIVE_INVERT, clear_motion
 from .state import devices_error, hits
@@ -443,6 +443,28 @@ class H(BaseHTTPRequestHandler):
                 tiltroll["to"] = None
                 flex["targets"] = None
             self._send(200, json.dumps({"to": to, "targets": {str(k): v for k, v in tgt.items()}}).encode())
+        elif u.path == "/level":
+            with lock:
+                if "on" in q:
+                    level["on"] = q["on"][0] == "1"
+                    level["sign"] = None
+                if "trim" in q:
+                    # [ and ] trim the resting angle by a degree; the suspension
+                    # then drifts the arms there slowly instead of snapping
+                    try:
+                        d = max(-3.0, min(3.0, float(q["trim"][0])))
+                    except ValueError:
+                        d = 0.0
+                    level["set"] = max(-10.0, min(10.0, level["set"] + d))
+                    level["sign"] = None
+                if "set" in q:
+                    try:
+                        level["set"] = max(-10.0, min(10.0, float(q["set"][0])))
+                    except ValueError:
+                        pass
+                    level["sign"] = None
+                state = dict(level)
+            self._send(200, json.dumps(state).encode())
         elif u.path == "/tiltroll":
             with lock:
                 roll_now = None
