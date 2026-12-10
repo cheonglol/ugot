@@ -1,36 +1,37 @@
 <script>
-  /* Two different things, side by side, because they were being confused:
+  /* The robot's audio folder, and the files in it.
    *
-   * preview   plays in this browser, from this laptop. Works now, always.
-   * robot     sends the file to the robot's speaker. Needs the file on the
-   *           robot itself, and every route onto it is closed: the file server
-   *           on 7000 wants a login, SSH wants one too, and the SDK's
-   *           insertAudioFile refuses a name that is not already there.
+   * This is the real thing: what the robot holds, at the path it holds it, and
+   * a button per file that makes the robot play it. The list comes from the
+   * robot's own audio service (getAudioFileList), refreshed by the server every
+   * ten seconds, so it cannot drift from the truth.
    */
   import { onMount } from 'svelte'
 
-  let files = []
+  let robotDir = '/userdata/ucode/audio'
+  let robotFiles = []
+  let localFiles = []
   let state = 'loading'
-  let playing = ''
+  let sent = ''
 
   async function load() {
     try {
       const r = await (await fetch('/soundboard')).json()
-      files = r.files || []
-      state = files.length ? 'ready' : 'empty'
+      robotDir = r.robot_dir || robotDir
+      robotFiles = r.robot_files || []
+      localFiles = r.files || []
+      state = 'ready'
     } catch {
       state = 'unreachable'
     }
   }
 
-  function preview(name) {
-    playing = name
-    const el = document.getElementById('sb-audio')
-    if (el) {
-      el.src = '/sounds/' + encodeURIComponent(name)
-      el.play().catch(() => {})
-    }
+  function play(name) {
+    sent = name
+    fetch('/soundfile?name=' + encodeURIComponent(name)).catch(() => {})
   }
+
+  function kB(n) { return n ? Math.round(n / 1024) + 'k' : '' }
 
   onMount(load)
 </script>
@@ -38,33 +39,28 @@
 <div class="sb">
   <div class="ptitle">
     soundboard
-    <button on:click={load} title="read sounds/ again">refresh</button>
+    <button on:click={load} title="ask the robot again">refresh</button>
   </div>
-  <audio id="sb-audio" />
-  <div class="sbgrid">
-    {#each files as f (f)}
-      {@const label = f.replace(/\.[^.]+$/, '')}
-      <button class="chip" on:click={() => preview(f)} title="play in this browser">
-        ▶ {label}
-      </button>
-      <button class="chip" disabled
-        title="the robot cannot play this yet: put {f} in /userdata/ucode/audio on the robot's file server">
-        robot
-      </button>
+
+  <div class="logbox sbfiles">
+    <div class="k">on the robot: {robotDir}</div>
+    {#each robotFiles as f (f.file)}
+      <div class="logline">
+        <button class="chip" on:click={() => play(f.file)}>▶ {f.file}</button>
+        <span class="k">{kB(f.len)}</span>
+      </div>
     {/each}
-    {#if !files.length}
-      <span class="k">
-        {#if state === 'loading'}reading
+    {#if !robotFiles.length}
+      <div class="logline k">
+        {#if state === 'loading'}asking the robot
         {:else if state === 'unreachable'}server not answering
-        {:else}no audio in sounds/{/if}
-      </span>
+        {:else}nothing in that folder{/if}
+      </div>
     {/if}
   </div>
-  {#if playing}<span class="k">previewing {playing} on this laptop</span>{/if}
-  {#if files.length}
-    <div class="k">
-      ▶ plays here. The robot needs the file on its own disk first; its file
-      server (192.168.100.46:7000) asks for a login the SDK never gets.
-    </div>
+
+  {#if localFiles.length}
+    <div class="k">in this repo, not on the robot: {localFiles.join(', ')}</div>
   {/if}
+  {#if sent}<span class="k">sent: {sent}</span>{/if}
 </div>

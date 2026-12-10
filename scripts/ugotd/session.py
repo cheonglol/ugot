@@ -25,6 +25,7 @@ from .state import batt, lift, flex, hold_req, nudge, watch, manual, last_cmd
 from .state import stops, tiltroll, deadzone, dzcal, level, grab, offsets, liftp, pose_cache
 from .state import roll_guard, announced, charge_cycle, load_flex_poses, discover, drive_group
 from .state import now, BATT_LINES, LOW_LINE, log, sfx, SOUNDS, NOTES
+from .state import robot_audio, ROBOT_AUDIO_DIR, _apb
 
 
 def _poller_session():
@@ -362,23 +363,32 @@ def _poller_session():
                 except Exception as e:
                     log("sound failed: %s" % str(e)[:60])
             elif sx["kind"] == "file" and sx["name"]:
-                # The shared client never delivers this one: measured, the robot
-                # fetched the URL only when a fresh client called it. So a sound
-                # gets its own short-lived connection, opened, used, dropped.
+                # The file is on the robot in /userdata/ucode/audio and registered
+                # with insertAudioFile, so this is the plain name, not a URL.
                 try:
-                    cb = ugot.UGOT()
-                    cb.initialize(ADDR)
-                    time.sleep(0.15)
-                    cb.play_sound_upload(sx["name"])
-                    log("file: %s" % sx["name"])
+                    bot.AUDIO.client.insertAudioFile(
+                        _apb.AudioFileRequest(audio_name=sx["name"], audio_type=0))
+                    bot.play_sound_upload(sx["name"], wait=False)
+                    log("play %s on the robot" % sx["name"])
                 except Exception as e:
-                    log("file failed: %s" % str(e)[:60])
+                    log("play failed: %s" % str(e)[:60])
             elif sx["kind"] == "tone" and sx["note"]:
                 try:
                     bot.play_tone(sx["note"], int(sx["beat"]))
                     log("tone: %s beat %s" % (sx["note"], sx["beat"]))
                 except Exception as e:
                     log("tone failed: %s" % str(e)[:60])
+
+            # what the robot actually holds in its audio folder, every 10 s
+            if _apb is not None and time.time() - robot_audio["t"] > 10.0:
+                try:
+                    lst = bot.AUDIO.client.getAudioFileList(
+                        _apb.AudioFileListRequest(audio_type=0))
+                    with lock:
+                        robot_audio["files"] = [{"file": f.file, "len": f.len} for f in lst.files]
+                        robot_audio["t"] = time.time()
+                except Exception as e:
+                    log("audio list failed: %s" % str(e).splitlines()[0][:70])
 
             # volume, applied once when it changes
             with lock:

@@ -20,6 +20,7 @@ from .state import batt, lift, flex, hold_req, nudge, stops, tiltroll, deadzone,
 from .state import grab, offsets, liftp, pose_cache, roll_guard, fastlast, TUNE
 from .state import load_flex_poses, drive_group, now, CALIB_FILE, DRIVE_INVERT, clear_motion
 from .state import devices_error, hits, logs, log, sfx, SOUNDS, NOTES, ADDR
+from .state import robot_audio, ROBOT_AUDIO_DIR
 
 
 PAGE_FILE = os.path.join(HERE, "src", "page.html")
@@ -507,17 +508,22 @@ class H(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
         elif u.path == "/soundboard":
-            self._send(200, json.dumps({"files": _audio_files(), "notes": NOTES,
-                                        "url_base": "http://%s:%d/sounds/" % (LAN_IP, PORT)}).encode())
+            with lock:
+                rb = list(robot_audio["files"])
+                rb_t = robot_audio["t"]
+            self._send(200, json.dumps({"files": _audio_files(),
+                                        "robot_dir": ROBOT_AUDIO_DIR,
+                                        "robot_files": rb,
+                                        "robot_listed_at": round(rb_t, 1)}).encode())
         elif u.path == "/soundfile":
             name = os.path.basename((q.get("name") or [""])[0].strip())
             if not name.lower().endswith(AUDIO_EXT):
                 self._send(400, b'{"error":"audio file name required"}')
                 return
-            url = "http://%s:%d/sounds/%s" % (LAN_IP, PORT, name)
             with lock:
-                sfx.update(kind="file", name=url)
-            self._send(200, json.dumps({"file": name, "url": url}).encode())
+                sfx.update(kind="file", name=name)
+            self._send(200, json.dumps({"file": name, "on_robot": name in
+                                        {f["file"] for f in robot_audio["files"]}}).encode())
         elif u.path == "/sound":
             name = (q.get("name") or [""])[0].strip()
             if not name:

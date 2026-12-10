@@ -89,6 +89,14 @@ NOTES = ["C5", "D5", "E5", "F5", "G5", "A5", "B5", "C6"]
 # a sound asked for by the page or by a tool, played by the poller
 sfx = {"kind": None, "name": None, "note": None, "beat": 0}
 
+# what the robot has in its own audio folder, refreshed by the poller
+ROBOT_AUDIO_DIR = "/userdata/ucode/audio"
+robot_audio = {"files": [], "t": 0.0}
+try:
+    from ugot.grpc_pb import audio_pb2 as _apb
+except Exception:
+    _apb = None
+
 logs = deque(maxlen=300)      # newest last: what the page shows under the battery
 _logseq = {"n": 0}
 
