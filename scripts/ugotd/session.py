@@ -458,9 +458,20 @@ def _poller_session():
             with lock:
                 g = dict(grab)
             if g["targets"]:
-                left = g["T"] - (time.time() - g["t0"])
+                elapsed = time.time() - g["t0"]
+                left = g["T"] - elapsed
+                if elapsed > g["T"] + 1.5:
+                    # The plan expired and the joints are still short: they cannot
+                    # get there. Without this the late branch below commanded +-40
+                    # for ever, which is the arm that would not stop.
+                    for j in g["joints"]:
+                        act.servo(int(j), 0)
+                    with lock:
+                        grab["targets"] = None
+                    print("grab: gave up, %.1f s over" % (elapsed - g["T"]))
+                    g["targets"] = None
                 done = True
-                for j in g["joints"]:
+                for j in (g["joints"] if g["targets"] else ()):
                     tgt = g["targets"].get(int(j))
                     cur = rec.get("s%d" % j)
                     if tgt is None:
@@ -469,25 +480,27 @@ def _poller_session():
                         done = False      # no reading yet: not arrived
                         continue
                     err = tgt - cur
-                    if abs(err) <= 2.0:
+                    band = 4.0 if int(j) in C.TILT_JOINTS else 2.0
+                    if abs(err) <= band:
                         try:
                             act.servo(int(j), 0)
                         except Exception:
                             pass
                         continue
                     done = False
+                    cap = g.get("cap", 50)
                     if left <= 0.15:
-                        sp = 40 if err > 0 else -40
+                        sp = cap if err > 0 else -cap   # late: hold the cap, never slam
                     else:
-                        sp = err / left * 0.9          # arrive exactly when time is up
-                    sp = int(max(-50, min(50, sp)))
-                    if abs(sp) < 12:
-                        sp = 12 if sp > 0 else -12
+                        sp = err / left * 0.9           # arrive exactly when time is up
+                    sp = int(max(-cap, min(cap, sp)))
+                    if abs(sp) < 10:
+                        sp = 10 if sp > 0 else -10
                     try:
                         act.servo(int(j), sp)
                     except Exception:
                         pass
-                if done:
+                if done and g["targets"] is not None:
                     with lock:
                         grab["targets"] = None
                     print("grab: arrived")

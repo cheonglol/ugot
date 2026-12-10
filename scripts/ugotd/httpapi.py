@@ -387,6 +387,7 @@ class H(BaseHTTPRequestHandler):
                     if cur is not None:
                         travel = max(travel, abs(a - cur))
                 grab["T"] = max(0.35, min(3.0, travel / 70.0))
+                grab["cap"] = 50
                 flex["targets"] = None
             self._send(200, json.dumps({"targets": {str(k): v for k, v in tgt.items()},
                                         "secs": round(grab["T"], 2)}).encode())
@@ -430,7 +431,11 @@ class H(BaseHTTPRequestHandler):
                 grab["targets"] = tgt
                 grab["joints"] = tuple(tgt.keys())
                 grab["t0"] = time.time()
-                grab["T"] = 1.2
+                # a tilt move is a small angle on two weak arms: give it time and
+                # a low speed cap, or it overshoots and hunts (measured -45 -> +65
+                # -> -77 -> +51 in three seconds)
+                grab["T"] = 2.5
+                grab["cap"] = 16
                 tiltroll["to"] = None
                 flex["targets"] = None
             self._send(200, json.dumps({"to": to, "targets": {str(k): v for k, v in tgt.items()}}).encode())
