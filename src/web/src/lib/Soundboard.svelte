@@ -1,20 +1,17 @@
 <script>
-  /* Audio files kept in this repo under sounds/.
+  /* Two different things, side by side, because they were being confused:
    *
-   * They cannot be played yet. Every route onto the robot is closed: the file
-   * server on 7000 wants a login (three attempts, no session), SSH wants one
-   * too, and the gRPC insertAudioFile refuses a file that is not already on the
-   * robot ("file is not exist!"). Passing a URL to play_sound_upload produced
-   * one download and no sound.
-   *
-   * So the button is shown disabled with the reason, rather than pretending. It
-   * works the moment the robot has the file in /userdata/ucode/audio, and the
-   * page will pick it up on refresh with no code change.
+   * preview   plays in this browser, from this laptop. Works now, always.
+   * robot     sends the file to the robot's speaker. Needs the file on the
+   *           robot itself, and every route onto it is closed: the file server
+   *           on 7000 wants a login, SSH wants one too, and the SDK's
+   *           insertAudioFile refuses a name that is not already there.
    */
   import { onMount } from 'svelte'
 
   let files = []
   let state = 'loading'
+  let playing = ''
 
   async function load() {
     try {
@@ -26,6 +23,15 @@
     }
   }
 
+  function preview(name) {
+    playing = name
+    const el = document.getElementById('sb-audio')
+    if (el) {
+      el.src = '/sounds/' + encodeURIComponent(name)
+      el.play().catch(() => {})
+    }
+  }
+
   onMount(load)
 </script>
 
@@ -34,11 +40,16 @@
     soundboard
     <button on:click={load} title="read sounds/ again">refresh</button>
   </div>
+  <audio id="sb-audio" />
   <div class="sbgrid">
     {#each files as f (f)}
+      {@const label = f.replace(/\.[^.]+$/, '')}
+      <button class="chip" on:click={() => preview(f)} title="play in this browser">
+        ▶ {label}
+      </button>
       <button class="chip" disabled
-        title="the robot cannot play this yet: upload {f} to /userdata/ucode/audio on its file server (port 7000)">
-        {f.replace(/\.[^.]+$/, '')}
+        title="the robot cannot play this yet: put {f} in /userdata/ucode/audio on the robot's file server">
+        robot
       </button>
     {/each}
     {#if !files.length}
@@ -49,10 +60,11 @@
       </span>
     {/if}
   </div>
+  {#if playing}<span class="k">previewing {playing} on this laptop</span>{/if}
   {#if files.length}
     <div class="k">
-      not playable yet: the robot has to own the file first. Its file server
-      (192.168.100.46:7000) needs a login, and the SDK has no upload.
+      ▶ plays here. The robot needs the file on its own disk first; its file
+      server (192.168.100.46:7000) asks for a login the SDK never gets.
     </div>
   {/if}
 </div>
