@@ -1,22 +1,24 @@
-"""Live webapp: camera feed, arrow-key driving, and the device graphs.
-
-One poller thread owns the gRPC connection. It samples every device, grabs a
-camera frame, and applies the latest drive command, so HTTP handlers never touch
-the SDK.
+"""Camera feed, driving, arm control and the device graphs, over HTTP.
 
     .venv/bin/python scripts/telemetry.py 192.168.100.46 8765
 
-    http://localhost:8765/          camera + arrow keys + panels
-    /stream                          MJPEG
-    /drive?l=40&r=40                 left and right motor speeds, -140..140
-    /stop                            both motors to zero
-    /data /mark?name=...
+Two threads, one connection rule:
 
-A deadman lives in the poller: if no drive command arrives for 0.6 s the motors
-stop. Releasing a key is enough, and a closed tab cannot leave the robot running.
+  poller        owns the gRPC client. Reads sensors, runs every controller, and
+                hands the result to the actuator bus once per tick.
+  HTTP          never touches the SDK. A handler only writes an intent into a
+                shared dict, which the poller reads on its next tick.
 
-Reason this drives motors directly: model_common_move() produces nothing on this
-build - measured zero motor speed and zero yaw for forward, turn and back.
+controllers -> intents -> control.Actuators.flush() -> robot
+
+That is the whole control model. A controller states the speed it wants for a
+joint or motor; the bus writes one command per device per tick, re-sends it while
+it is wanted, and stops the device when the intent expires. No controller can
+fight another over the wire, and a crashed controller stops its own device.
+
+Endpoints: / /data /drive /latch /latchdrive /jog /go /nudge /pose /grab /flex
+/tilt /tiltroll /clamp /hold /quiet /neutral /stick /spin /capture /calib /zero
+/threshold /deadzone /say /sayq /listen /volume /battery /config /stream /snap.jpg
 """
 
 import contextlib
@@ -34,6 +36,8 @@ from ugot import ugot
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 import config as C
+from control import Actuators
+from sensors import Sensors
 
 ADDR = sys.argv[1] if len(sys.argv) > 1 else "192.168.100.46"
 PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8765
@@ -54,6 +58,8 @@ os.makedirs(OUT, exist_ok=True)
 LOGPATH = os.path.join(OUT, "telemetry-%s.jsonl" % time.strftime("%Y%m%d-%H%M%S"))
 
 lock = threading.Lock()
+act = Actuators()       # the only writer to the robot's actuators
+sen = Sensors()         # every reading, and how old it is
 buf = deque(maxlen=4800)
 marks = []
 devices = {}
@@ -72,9 +78,7 @@ cam_state = {"s": None}
 stop_event = threading.Event()
 sdk = {"bot": None}          # shared handle so HTTP can push a command immediately
 fastlast = {}                 # (joint, speed) -> monotonic time, to drop duplicate pushes
-cmdq = deque(maxlen=64)       # commands for the dedicated writer thread
 held = {}                     # joint -> (speed, since): a latch, not a heartbeat
-helddrive = {"l": 0, "r": 0, "since": 0.0}
 HOLD_MAX = 10.0               # a latch never outlives ten seconds without release
 prof = {}                     # block -> milliseconds, printed every 40 ticks
 batt = {"v": None, "chg": False, "t": 0.0}   # polled every 2 s
@@ -186,6 +190,7 @@ def _poller_session():
             print("waiting for robot:", str(e).splitlines()[0])
             time.sleep(3.0)
     sdk["bot"] = bot                      # the fast path needs a live handle
+    sen.servo_fails = 0
     global devices
     devices = discover(bot)
     last_refresh = time.time()
@@ -209,32 +214,12 @@ def _poller_session():
                 expired = [j for j, (v, ts) in held.items() if now_l - ts >= HOLD_MAX]
                 for j in expired:
                     held.pop(j, None)
-                hd = dict(helddrive)
-            try:
-                for j, v in latch:
-                    bot.turn_servo_speed(int(j), int(v))
-                if hd["l"] or hd["r"]:
-                    if now_l - hd["since"] < HOLD_MAX:
-                        for m in drive_group("l"):
-                            bot.turn_motor_speed(m, int(hd["l"] * DRIVE_INVERT["l"]))
-                        for m in drive_group("r"):
-                            bot.turn_motor_speed(m, int(hd["r"] * DRIVE_INVERT["r"]))
-                    else:
-                        with lock:
-                            helddrive["l"] = helddrive["r"] = 0
-            except Exception:
-                pass
-            with lock:
-                batch = list(cmdq); cmdq.clear()
-            for it in batch:
-                try:
-                    if it[0] == "servo":
-                        bot.turn_servo_speed(int(it[1]), int(it[2]))
-                    elif it[0] == "motor":
-                        for m in it[1]:
-                            bot.turn_motor_speed(int(m), int(it[2]))
-                except Exception:
-                    pass
+            # A held joint states its speed every tick. The bus expires the
+            # intent when the ticks stop, so a lost release cannot run away.
+            for j, v in latch:
+                act.servo(j, v)
+            for j in expired:
+                act.stop_servo(j)
             if time.time() - last_refresh > REFRESH:
                 devices = discover(bot)
                 last_refresh = time.time()
@@ -299,66 +284,43 @@ def _poller_session():
 
             rec = dict(state)
             rec["t"] = now()
-            rec["batt"] = batt["v"]
-            rec["chg"] = batt["chg"]
-            # gyro and servo angles every other tick; the rest less often. The
-            # command path below runs on every tick, so control rate is no longer
-            # tied to how long a full sensor sweep takes.
+            t = time.time()
             if reading and slot == 0 and tick % 4 == 0:
-                try:
-                    g = bot.read_gyro_data()
-                    last_ok = time.time()
-                    rec["pitch"] = round(float(g[0]), 2)
-                    rec["roll"] = round(float(g[1]), 2)
-                    rec["yaw"] = round(float(g[2]), 2)
-                except Exception:
-                    pass
-            sids = sorted(devices["servo"]) if (tick % 5 == 0) else []
-            _s0 = time.perf_counter()   # half rate: control stays fast
+                if sen.read_gyro(bot, rec, t):
+                    last_ok = t
+            # A closed-loop move needs angles now; otherwise once a second is
+            # enough to draw the page, and it leaves the loop free to command.
+            busy = (bool(goal.get("queue")) or bool(flex.get("targets"))
+                    or tiltroll.get("to") is not None or bool(grab.get("targets"))
+                    or any(d.get("target") for d in jog.values()))
+            sids = sorted(devices["servo"]) if (busy or tick % 10 == 0) else []
+            _s0 = time.perf_counter()
             if sids:
-                try:
-                    ang = bot.read_servo_angle(sids)
-                    for s in sids:
-                        if str(s) in ang:
-                            off = offsets.get(str(s), 0.0)
-                            val = (ang[str(s)] - off) if off else ang[str(s)]
-                            rec["s%d" % s] = val
-                            prev = state.get("s%d" % s)
-                            if (prev is not None and abs(val - prev) > 1.2
-                                    and time.time() - last_cmd.get(int(s), 0) > 0.5):
-                                # nobody commanded that: a hand is on the arm
-                                manual[int(s)] = time.time() + 1.2
-
-                    if not any("s%d" % s in rec for s in sids):
-                        rec["serr"] = "empty response %r" % (ang,)
-                except Exception as e:
-                    rec["serr"] = str(e)[:120]
-            if sids:
+                before = {s: rec.get("s%d" % s) for s in sids}
+                sen.read_servos(bot, sids, rec, offsets, t)
+                if sen.last_error:
+                    rec["serr"] = sen.last_error
+                for s in sids:
+                    if before[s] is not None and rec.get("s%d" % s) is not None:
+                        if (abs(rec["s%d" % s] - before[s]) > 1.2
+                                and t - last_cmd.get(int(s), 0) > 0.5):
+                            manual[int(s)] = t + 1.2     # a hand moved it
                 prof['servo'] = (time.perf_counter()-_s0)*1000
+
             _m0 = time.perf_counter()
-            for mid in ([m for m in (21, 31) if m in devices.get('motor', ())] if (tick % 5 == 0) else ()):
-                try:
-                    ma = bot.read_motor_angle(mid)
-                    if str(mid) in ma:
-                        rec["a%d" % mid] = ma[str(mid)]
-                except Exception:
-                    pass
-            mids = sorted(devices["motor"]) if (tick % 5 == 0) else []
-            if mids:
-                try:
-                    spd = bot.read_motor_speed(mids)
-                    for m in mids:
-                        if str(m) in spd:
-                            rec["m%d" % m] = spd[str(m)]
-                except Exception:
-                    pass
+            if tick % 5 == 0:
+                present = [m for m in (21, 31) if m in devices.get("motor", ())]
+                sen.read_motor_angles(bot, present, rec, t)
+                sen.read_motors(bot, sorted(devices["motor"]), rec, t)
             prof['mot'] = (time.perf_counter()-_m0)*1000
-            _d0 = time.perf_counter()
-            for d in (sorted(devices["distance"]) if (tick % 20 == 0) else []):
-                try:
-                    rec["d%d" % d] = bot.read_distance_data(d)
-                except Exception:
-                    pass
+            if tick % 20 == 0:
+                sen.read_distance(bot, sorted(devices["distance"]), rec, t)
+
+            # whatever was not read this tick keeps its last value, with its age
+            known, ages = sen.snapshot(t)
+            for k, v in known.items():
+                rec.setdefault(k, v)
+            rec["age"] = ages
 
             # drive with deadman
             with lock:
@@ -381,19 +343,16 @@ def _poller_session():
                 drive["v"] = (vl, vr)
                 send_l = int(vl * DRIVE_INVERT["l"])
                 send_r = int(vr * DRIVE_INVERT["r"])
-                prev = drive.get("sent", (None, None))
-                try:
-                    if abs(send_l - (prev[0] or 0)) >= 1 or (send_l == 0) != (prev[0] == 0):
-                        for m in DRIVE_MOTORS["l"]:
-                            bot.turn_motor_speed(m, send_l)
-                    if abs(send_r - (prev[1] or 0)) >= 1 or (send_r == 0) != (prev[1] == 0):
-                        for m in DRIVE_MOTORS["r"]:
-                            bot.turn_motor_speed(m, send_r)
-                    drive["sent"] = (send_l, send_r)
-                except Exception:
-                    pass
+                # Announce every tick. The bus dedupes on the wire, and an
+                # intent it stops receiving expires and stops the wheels: that
+                # is the deadman, in one place instead of three.
+                for m in drive_group("l"):
+                    act.motor(m, send_l)
+                for m in drive_group("r"):
+                    act.motor(m, send_r)
+                drive["sent"] = (send_l, send_r)
                 drive["applied"] = want
-                rec["cmd"] = [int(vl), int(vr)]
+                rec["wheel"] = [int(vl), int(vr)]
 
             # joint jogs: ramp up, honour the deadman, and re-send every tick.
             # Re-sending matters: a single speed command makes the servo time out
@@ -451,15 +410,8 @@ def _poller_session():
                         # well under a degree in a second
                         win = C.STALL_WINDOW_SLOW if abs(sent) < 20 else C.STALL_WINDOW_FAST
                         watch[j] = (time.time(), rec["s%d" % j], win)
-                fresh = time.time() - d.get("sent_at", 0) > 0.3
-                try:
-                    if sent != d["sent"] or fresh:
-                        bot.turn_servo_speed(int(j), sent)
-                        d["sent_at"] = time.time()
-                        if sent == 0 and d["sent"] != 0:
-                            bot.stop_servo(int(j), lock=False)
-                except Exception:
-                    pass
+                act.servo(int(j), sent)
+                d["sent_at"] = time.time()
                 d["ts"] = d["ts"]
                 with lock:
                     if j in jog:
@@ -471,14 +423,14 @@ def _poller_session():
             for j in list(watch.keys()):
                 started, ang0 = watch[j][0], watch[j][1]
                 cur = rec.get("s%d" % j)
-                if cur is None:
+                if cur is None or not sen.fresh("s%d" % j):
                     continue
                 if abs(cur - ang0) >= C.STALL_MIN_DEG:
                     watch[j] = (time.time(), cur)   # moving: reset the clock
                 elif time.time() - started > watch[j][2]:
                     try:
-                        bot.turn_servo_speed(int(j), 0)
-                        bot.stop_servo(int(j), lock=False)
+                        act.servo(int(j), 0)
+                        act.stop_servo(int(j))
                     except Exception:
                         pass
                     with lock:
@@ -500,8 +452,8 @@ def _poller_session():
                 err = tgt - cur
                 if abs(err) <= 0.8:
                     try:
-                        bot.turn_servo_speed(int(j), 0)
-                        bot.stop_servo(int(j), lock=False)
+                        act.servo(int(j), 0)
+                        act.stop_servo(int(j))
                     except Exception:
                         pass
                     with lock:
@@ -511,7 +463,7 @@ def _poller_session():
                 if abs(sp) < 8:
                     sp = 8 if sp > 0 else -8
                 try:
-                    bot.turn_servo_speed(int(j), sp)
+                    act.servo(int(j), sp)
                 except Exception:
                     pass
 
@@ -520,11 +472,7 @@ def _poller_session():
                 want_hold = hold_req["on"]
                 hold_req["on"] = False
             if want_hold:
-                for j in (21, 51, 61, 62, 63, 64):
-                    try:
-                        bot.stop_servo(int(j), lock=True)
-                    except Exception:
-                        pass
+                act.lock_servos((21, 51, 61, 62, 63, 64))
 
             # volume, applied once when it changes
             with lock:
@@ -557,7 +505,7 @@ def _poller_session():
                     if abs(err) <= 0.7 or (lim is not None and roll_now >= lim and err > 0):
                         for j in C.TILT_JOINTS:
                             try:
-                                bot.turn_servo_speed(int(j), 0)
+                                act.servo(int(j), 0)
                             except Exception:
                                 pass
                         with lock:
@@ -584,8 +532,8 @@ def _poller_session():
                             if a_r < dz_r + 2:
                                 sp = 40
                         try:
-                            bot.turn_servo_speed(int(C.J_TILT_L), -sp)
-                            bot.turn_servo_speed(int(C.J_TILT_R), sp)
+                            act.servo(int(C.J_TILT_L), -sp)
+                            act.servo(int(C.J_TILT_R), sp)
                         except Exception:
                             pass
 
@@ -604,7 +552,7 @@ def _poller_session():
                     err = tgt - cur
                     if abs(err) <= 2.0:
                         try:
-                            bot.turn_servo_speed(int(j), 0)
+                            act.servo(int(j), 0)
                         except Exception:
                             pass
                         continue
@@ -617,7 +565,7 @@ def _poller_session():
                     if abs(sp) < 12:
                         sp = 12 if sp > 0 else -12
                     try:
-                        bot.turn_servo_speed(int(j), sp)
+                        act.servo(int(j), sp)
                     except Exception:
                         pass
                 if done:
@@ -672,8 +620,8 @@ def _poller_session():
                     err = tgt - cur
                     if abs(err) <= 3.0:
                         try:
-                            bot.turn_servo_speed(int(j), 0)
-                            bot.stop_servo(int(j), lock=False)
+                            act.servo(int(j), 0)
+                            act.stop_servo(int(j))
                         except Exception:
                             pass
                         continue
@@ -682,7 +630,7 @@ def _poller_session():
                     if abs(sp) < 14:
                         sp = 14 if sp > 0 else -14
                     try:
-                        bot.turn_servo_speed(int(j), sp)
+                        act.servo(int(j), sp)
                     except Exception:
                         pass
                 if done and seen == len(fl["targets"]):
@@ -708,33 +656,6 @@ def _poller_session():
                     rec["lift_err"] = str(e)[:50]
 
             # queued voice messages: speak one line at a time, mark each done so the
-            # page can show progress. Duration is estimated from length.
-            with lock:
-                q = ttsq
-                if not q["busy"] and q["items"]:
-                    nxt = next((i for i in q["items"] if i["state"] == "pending"), None)
-                    if nxt:
-                        nxt["state"] = "speaking"
-                        q["busy"] = True
-                        q["started"] = time.time()
-                        q["dur"] = max(1.0, 0.062 * len(nxt["text"]) + 0.8)
-                        line = nxt["text"]
-                else:
-                    line = None
-                if q["busy"] and line is None and time.time() - q["started"] > q["dur"]:
-                    for i in q["items"]:
-                        if i["state"] == "speaking":
-                            i["state"] = "done"
-                    q["busy"] = False
-            if line:
-                try:
-                    bot.play_audio_tts(line, voice_type=0, wait=False)
-                except Exception as e:
-                    with lock:
-                        for i in ttsq["items"]:
-                            if i["state"] == "speaking":
-                                i["state"] = "error: " + str(e)[:40]
-                        ttsq["busy"] = False
 
             # page can show progress. Duration is estimated from length.
             with lock:
@@ -816,13 +737,13 @@ def _poller_session():
             if sp["m"] is not None:
                 if time.time() < sp["until"]:
                     try:
-                        bot.turn_motor_speed(int(sp["m"]), int(sp["s"]))
+                        act.motor(int(sp["m"]), int(sp["s"]))
                     except Exception:
                         pass
                 else:
                     try:
-                        bot.turn_motor_speed(int(sp["m"]), 0)
-                        bot.stop_motor(int(sp["m"]), lock=False)
+                        act.motor(int(sp["m"]), 0)
+                        act.stop_motor(int(sp["m"]))
                     except Exception:
                         pass
                     with lock:
@@ -847,8 +768,8 @@ def _poller_session():
                             pending.pop(0)
                             goal["settle"] = 0
                         try:
-                            bot.turn_servo_speed(int(j), 0)
-                            bot.stop_servo(int(j), lock=False)
+                            act.servo(int(j), 0)
+                            act.stop_servo(int(j))
                         except Exception:
                             pass
                     else:
@@ -857,14 +778,10 @@ def _poller_session():
                         speed = int(max(-28, min(28, err * 1.2)))
                         if abs(speed) < 14:
                             speed = 14 if speed > 0 else -14
-                        try:
-                            bot.turn_servo_speed(int(j), speed)
-                            time.sleep(0.09)
-                            bot.turn_servo_speed(int(j), 0)
-                            bot.stop_servo(int(j), lock=False)
-                        except Exception:
-                            pass
-                        time.sleep(0.12)
+                        act.servo(j, speed)   # the next tick re-decides, no sleep
+
+            act.flush(bot)
+            rec["cmd"] = act.snapshot()
 
             if rec.get("roll") is not None:
                 roll_guard["last"] = rec["roll"]
@@ -883,6 +800,8 @@ def _poller_session():
             # seconds, bail out: the supervisor builds a fresh client.
             if time.time() - last_ok > 6.0:
                 raise RuntimeError("no data from the robot for 5 s - reconnecting")
+            if sen.servo_fails >= 40:
+                raise RuntimeError("servo bus empty 40 times - reconnecting")
             time.sleep(0.005)
 
 
@@ -911,36 +830,6 @@ def camera_loop():
                 cam_state["s"] = "err"
                 print("camera thread:", str(e).splitlines()[0])
             stop_event.wait(2.0)
-
-
-def command_writer():
-    """Own connection: commands never wait behind a sensor read."""
-    while not stop_event.is_set():
-        try:
-            cb = ugot.UGOT()
-            cb.initialize(ADDR)
-            break
-        except Exception:
-            stop_event.wait(2.0)
-    else:
-        return
-    while not stop_event.is_set():
-        item = None
-        with lock:
-            if cmdq:
-                item = cmdq.popleft()
-        if item is None:
-            time.sleep(0.01)
-            continue
-        kind = item[0]
-        try:
-            if kind == "servo":
-                cb.turn_servo_speed(int(item[1]), int(item[2]))
-            elif kind == "motor":
-                for m in item[1]:
-                    cb.turn_motor_speed(int(m), int(item[2]))
-        except Exception:
-            pass
 
 
 def poller():
@@ -1362,6 +1251,14 @@ class H(BaseHTTPRequestHandler):
             if roll_now is None:
                 self._send(503, b'{"error":"no attitude yet"}')
                 return
+            if "to" not in q and "d" not in q:
+                # a read must never move the robot: no argument means "how is it"
+                lim = roll_guard.get("max")
+                with lock:
+                    cur = tiltroll["to"]
+                self._send(200, json.dumps({"roll_now": roll_now, "target": cur,
+                                            "ceiling": lim}).encode())
+                return
             if "to" in q:
                 try:
                     target = float(q["to"][0])
@@ -1369,8 +1266,14 @@ class H(BaseHTTPRequestHandler):
                     self._send(400, b'{"error":"bad to"}')
                     return
             else:
-                d = float(q.get("d", ["5"])[0])
-                base_t = tiltroll["to"] if tiltroll["to"] is not None else roll_now
+                try:
+                    d = max(-20.0, min(20.0, float(q["d"][0])))
+                except ValueError:
+                    self._send(400, b'{"error":"bad d"}')
+                    return
+                with lock:
+                    base_t = tiltroll["to"]
+                base_t = base_t if base_t is not None else roll_now
                 target = base_t + d
             lim = roll_guard.get("max")
             if lim is not None:
@@ -1378,6 +1281,7 @@ class H(BaseHTTPRequestHandler):
             with lock:
                 tiltroll["to"] = target
                 tiltroll["t0"] = time.time()
+                tiltroll["sign"] = None
             self._send(200, json.dumps({"roll_now": roll_now, "target": target}).encode())
         elif u.path == "/go":
             try:
@@ -1476,9 +1380,11 @@ class H(BaseHTTPRequestHandler):
             L = max(-100, min(100, int(float(q.get("l", ["0"])[0]))))
             R = max(-100, min(100, int(float(q.get("r", ["0"])[0]))))
             with lock:
-                helddrive["l"], helddrive["r"] = L, R
-                helddrive["since"] = time.time()
+                # hand the request to the ordinary drive loop and refresh its
+                # deadman: the page heartbeats while held, so it drives; the
+                # heartbeats stop on release and the wheels stop 0.6 s later.
                 drive["l"], drive["r"] = L, R
+                drive["t"] = time.time()
             self._send(200, json.dumps({"l": L, "r": R}).encode())
         elif u.path == "/jog_fast":
             try:
@@ -1504,9 +1410,8 @@ class H(BaseHTTPRequestHandler):
                 d["sent"] = s
                 if s == 0:
                     d["since"] = 0.0
-            with lock:
-                cmdq.append(("servo", j, s))
-            self._send(200, json.dumps({"j": j, "s": s, "queued": True}).encode())
+            act.servo(j, s)
+            self._send(200, json.dumps({"j": j, "s": s}).encode())
         elif u.path == "/drive_fast":
             try:
                 L = max(-100, min(100, int(float(q.get("l", ["0"])[0]))))
@@ -1521,14 +1426,13 @@ class H(BaseHTTPRequestHandler):
                 return
             fastlast[key] = now_m
             with lock:
-                cmdq.append(("motor", drive_group("l") + drive_group("r"), 0))
-            with lock:
-                cmdq.append(("motor", drive_group("l"), int(L * DRIVE_INVERT["l"])))
-                cmdq.append(("motor", drive_group("r"), int(R * DRIVE_INVERT["r"])))
-            with lock:
                 drive["l"], drive["r"] = L, R
                 drive["t"] = time.time()
-            self._send(200, json.dumps({"l": L, "r": R, "immediate": ok}).encode())
+            for m in drive_group("l"):
+                act.motor(m, int(L * DRIVE_INVERT["l"]))
+            for m in drive_group("r"):
+                act.motor(m, int(R * DRIVE_INVERT["r"]))
+            self._send(200, json.dumps({"l": L, "r": R}).encode())
         elif u.path == "/jog":
             try:
                 j = int(float(q.get("j", ["0"])[0]))
@@ -1602,7 +1506,7 @@ class H(BaseHTTPRequestHandler):
         elif u.path == "/data":
             with lock:
                 # only the recent window, and only the fields the page draws
-                keep = ("t", "pitch", "roll", "yaw", "batt", "chg", "d11", "cmd")
+                keep = ("t", "pitch", "roll", "yaw", "batt", "chg", "d11", "cmd", "age", "serr")
                 recent = [{k: v for k, v in r.items() if k in keep or k[0] in "sm"}
                           for r in list(buf)[-300:]]
                 payload = {"samples": recent,
