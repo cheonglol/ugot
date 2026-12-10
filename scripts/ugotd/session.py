@@ -361,6 +361,18 @@ def _poller_session():
                     log("sound: %s" % sx["name"])
                 except Exception as e:
                     log("sound failed: %s" % str(e)[:60])
+            elif sx["kind"] == "file" and sx["name"]:
+                # The shared client never delivers this one: measured, the robot
+                # fetched the URL only when a fresh client called it. So a sound
+                # gets its own short-lived connection, opened, used, dropped.
+                try:
+                    cb = ugot.UGOT()
+                    cb.initialize(ADDR)
+                    time.sleep(0.15)
+                    cb.play_sound_upload(sx["name"])
+                    log("file: %s" % sx["name"])
+                except Exception as e:
+                    log("file failed: %s" % str(e)[:60])
             elif sx["kind"] == "tone" and sx["note"]:
                 try:
                     bot.play_tone(sx["note"], int(sx["beat"]))

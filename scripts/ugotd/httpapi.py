@@ -28,27 +28,40 @@ PAGE_FILE = os.path.join(HERE, "src", "page.html")
 _SB = {"t": 0.0, "files": []}
 
 
-def _uploaded():
-    """Audio files that are ON the robot, read from its own file server.
+AUDIO_EXT = (".mp3", ".wav", ".ogg", ".amr", ".m4a", ".aac")
 
-    Port 7000 is the robot's FTServer; /userdata/ucode/audio is where
-    play_sound_upload looks. Reading the folder is better than a hand-kept list:
-    whatever ends up in that directory appears on the soundboard.
-    """
-    now_t = time.time()
-    if now_t - _SB["t"] < 5.0:
-        return _SB["files"]
-    files = []
+
+def _lan_ip():
+    """This machine's address on the robot's network, so the robot can fetch."""
+    import socket
     try:
-        url = "http://%s:7000/scan/userdata/ucode/audio" % ADDR
-        with urllib.request.urlopen(url, timeout=1.5) as r:
-            html = r.read().decode("utf-8", "replace")
-        names = re.findall(r'/scan/userdata/ucode/audio/([^"/]+)', html)
-        files = sorted({n for n in names if "." in n and not n.startswith(".")})
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect((ADDR, 50051))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
     except Exception:
-        files = list(_SB["files"])      # keep the last good list on a blip
-    _SB.update(t=now_t, files=files)
-    return files
+        return "127.0.0.1"
+
+
+LAN_IP = _lan_ip()
+
+
+def _audio_files():
+    """Audio kept in this repo under sounds/.
+
+    The robot will fetch a URL and play it: play_sound_upload("http://...mp3")
+    was measured to make the robot download and play it, which is the only route
+    that needs no credentials on the robot's file server.
+    """
+    out = []
+    try:
+        for name in sorted(os.listdir(os.path.join(HERE, "sounds"))):
+            if name.lower().endswith(AUDIO_EXT):
+                out.append(name)
+    except Exception:
+        pass
+    return out
 
 
 def page_html():
@@ -474,9 +487,37 @@ class H(BaseHTTPRequestHandler):
                 tiltroll["to"] = None
                 flex["targets"] = None
             self._send(200, json.dumps({"to": to, "targets": {str(k): v for k, v in tgt.items()}}).encode())
+        elif u.path.startswith("/sounds/"):
+            name = os.path.basename(u.path)
+            if not name.lower().endswith(AUDIO_EXT):
+                self._send(404, b'{"error":"not audio"}')
+                return
+            path = os.path.join(HERE, "sounds", name)
+            try:
+                with open(path, "rb") as fh:
+                    data = fh.read()
+            except Exception:
+                self._send(404, b'{"error":"no such file"}')
+                return
+            ctype = "audio/mpeg" if name.lower().endswith(".mp3") else "audio/wav"
+            log("robot fetched %s" % name)
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
         elif u.path == "/soundboard":
-            self._send(200, json.dumps({"sounds": SOUNDS, "notes": NOTES,
-                                        "files": _uploaded()}).encode())
+            self._send(200, json.dumps({"files": _audio_files(), "notes": NOTES,
+                                        "url_base": "http://%s:%d/sounds/" % (LAN_IP, PORT)}).encode())
+        elif u.path == "/soundfile":
+            name = os.path.basename((q.get("name") or [""])[0].strip())
+            if not name.lower().endswith(AUDIO_EXT):
+                self._send(400, b'{"error":"audio file name required"}')
+                return
+            url = "http://%s:%d/sounds/%s" % (LAN_IP, PORT, name)
+            with lock:
+                sfx.update(kind="file", name=url)
+            self._send(200, json.dumps({"file": name, "url": url}).encode())
         elif u.path == "/sound":
             name = (q.get("name") or [""])[0].strip()
             if not name:

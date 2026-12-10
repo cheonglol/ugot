@@ -11,6 +11,8 @@
   let say = '', heard = 'mic muted'
   let logs = []
   let logSince = 0
+  let vol = 85
+  function setVol() { post('/volume?v=' + vol) }
   const BUILD = '__BUILD__'
 
   // The camera is an MJPEG stream: one long response. If it breaks, the <img>
@@ -68,6 +70,10 @@
       <button on:click={doSay}>say</button>
     </div>
     <div class="row">
+      <span class="k">vol</span>
+      <input type="range" min="0" max="100" bind:value={vol} on:change={setVol}
+        on:input={() => { if (vol % 5 === 0) setVol() }} style="flex:0 1 120px">
+      <span class="k">{vol}</span>
       <button on:click={() => post('/battery').then(r => heard = 'battery ' + r?.level + '%')}>battery</button>
       <button on:click={() => post('/listen')}>listen</button>
       <span class="k">{heard}</span>

@@ -14,7 +14,8 @@ def main():
     threading.Thread(target=camera_loop, daemon=True).start()
     print("log:", LOGPATH)
     print("serving on http://localhost:%d/" % PORT)
-    srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
+    # 0.0.0.0 because the robot fetches audio from this server by URL
+    srv = ThreadingHTTPServer(("0.0.0.0", PORT), H)
     srv.daemon_threads = True
 
     def _bye(signum, frame):
