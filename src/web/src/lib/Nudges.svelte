@@ -1,35 +1,48 @@
 <script>
   import { cfg } from '../store.js'
   const ROWS = [
-    { role:'tilt_l',  label:'tilt L',  keys:[['[',-1]] },
-    { role:'tilt_r',  label:'tilt R',  keys:[[']', 1]] },
-    { role:'base',    label:'neck',    keys:[['a', 1],['d',-1]] },
-    { role:'bicep',   label:'bicep',   keys:[['q', 1],['e',-1]] },
-    { role:'forearm', label:'forearm', keys:[] },
-    { role:'wrist',   label:'wrist',   keys:[['shift',1],['ctrl',-1]] }
+    { label: 'tilt', tilt: true, keys: [['[', 1], [']', -1]] },
+    { role: 'base',    label: 'neck',    keys: [['a', 1], ['d', -1]] },
+    { role: 'bicep',   label: 'bicep',   keys: [['q', 1], ['e', -1]] },
+    { role: 'forearm', label: 'forearm', keys: [['w', 1], ['s', -1]] },
+    { role: 'wrist',   label: 'wrist',   keys: [['shift', 1], ['ctrl', -1]] }
   ]
   let timers = {}
-  function jogStart(j, s) {
+
+  function start(j, s) {
+    if (!j) return
     clearInterval(timers[j])
     fetch(`/jog_fast?j=${j}&s=${s}`).catch(() => {})
     timers[j] = setInterval(() => fetch(`/jog_fast?j=${j}&s=${s}`).catch(() => {}), 120)
   }
-  function jogStop(j) { clearInterval(timers[j]); fetch(`/jog_fast?j=${j}&s=0`).catch(() => {}) }
-  function nudge(j, d) { fetch(`/nudge?j=${j}&d=${d}`).catch(() => {}) }
-  const id = (role) => $cfg?.joints?.[role]
+  function stop(j) {
+    if (!j) return
+    clearInterval(timers[j])
+    fetch(`/jog_fast?j=${j}&s=0`).catch(() => {})
+  }
+  const nudge = (j, d) => { if (j) fetch(`/nudge?j=${j}&d=${d}`).catch(() => {}) }
 </script>
 
 {#each ROWS as r}
-  {@const j = id(r.role)}
+  {@const j = $cfg?.joints?.[r.role]}
   <div class="row">
-    <span class="k" style="min-width:60px">{r.label}</span>
+    <span class="k" style="min-width:62px">{r.label}</span>
     {#each r.keys as [label, sign]}
-      <button class="chip"
-        on:pointerdown={() => jogStart(j, 20 * sign)}
-        on:pointerup={() => jogStop(j)}
-        on:pointerleave={() => jogStop(j)}>{label}</button>
+      {#if r.tilt}
+        <button class="chip" on:click={() => fetch(`/tiltroll?d=${6 * sign}`).catch(() => {})}>{label}</button>
+      {:else}
+        <button class="chip"
+          on:pointerdown={() => start(j, 20 * sign)}
+          on:pointerup={() => stop(j)}
+          on:pointerleave={() => stop(j)}>{label}</button>
+      {/if}
     {/each}
-    <button on:click={() => nudge(j, -5)}>-</button>
-    <button on:click={() => nudge(j, 5)}>+</button>
+    {#if !r.tilt}
+      <button on:click={() => nudge(j, -5)}>-</button>
+      <button on:click={() => nudge(j, 5)}>+</button>
+    {:else}
+      <button on:click={() => fetch('/tiltroll?d=6')}>+</button>
+      <button on:click={() => fetch('/tiltroll?d=-6')}>-</button>
+    {/if}
   </div>
 {/each}
