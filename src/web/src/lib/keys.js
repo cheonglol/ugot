@@ -11,6 +11,7 @@ export function attachKeys(getJoints) {
   const HOLD = {
     a: ['base', -1], d: ['base', 1],
     q: ['bicep', 1], e: ['bicep', -1],
+    r: ['forearm', 1], f: ['forearm', -1],
     shift: ['wrist', 1], control: ['wrist', -1]
   }
   // W and S are the arm lift: bicep and forearm move together at a fixed ratio,

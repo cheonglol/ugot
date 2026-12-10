@@ -4,14 +4,13 @@
   /* One row per thing the keyboard can do, and the keys shown are the keys that
      work: q/e the bicep alone, w/s the whole arm (bicep and forearm together at
      a fixed ratio), a/d the neck, shift/ctrl the wrist, [ ] the fore-wheel tilt.
-     The forearm has no key of its own - it moves with w/s - so its row shows
-     buttons only. */
+     The forearm has its own keys (r/f) as well as moving with w/s in a lift. */
   const ROWS = [
     { label: 'tilt',     tilt: true, keys: [['[', 1], [']', -1]] },
     { label: 'neck',     role: 'base',    keys: [['a', -1], ['d', 1]] },
     { label: 'bicep',    role: 'bicep',   keys: [['q', 1], ['e', -1]] },
     { label: 'arm lift', lift: true,      keys: [['w', 1], ['s', -1]] },
-    { label: 'forearm',  role: 'forearm', keys: [] },
+    { label: 'forearm',  role: 'forearm', keys: [['r', 1], ['f', -1]] },
     { label: 'wrist',    role: 'wrist',   keys: [['shift', 1], ['ctrl', -1]] }
   ]
 
