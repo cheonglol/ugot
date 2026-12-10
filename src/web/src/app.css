@@ -24,3 +24,33 @@ canvas { width:100%; display:block; background:var(--panel); border-radius:6px }
         padding:3px 6px; font-size:11px; min-width:34px }
 .chip.on { border-color:var(--blue); color:#cfe6ff; background:#152434 }
 #hud { width:88px!important; height:88px!important; flex:0 0 88px; border-radius:50% }
+
+/* the speech box: multi-line, because one line was too little for a sentence */
+.say {
+  flex: 1 1 auto;
+  min-width: 150px;
+  min-height: 3.6em;
+  padding: .4em .5em;
+  font: inherit;
+  color: inherit;
+  background: var(--card, #1b1b1b);
+  border: 1px solid var(--border, #333);
+  border-radius: 6px;
+  resize: vertical;
+}
+.say:focus { outline: 1px solid var(--primary, #4a90d9); }
+
+/* the log: fixed height, newest at the bottom, scrolls itself */
+.logbox {
+  margin-top: .6em;
+  border: 1px solid var(--border, #333);
+  border-radius: 6px;
+  background: var(--code-background, #141414);
+  max-height: 11em;
+  overflow-y: auto;
+  padding: .35em .5em;
+  font-family: var(--font-mono, monospace);
+  font-size: .85em;
+  line-height: 1.35;
+}
+.logline { white-space: pre-wrap; word-break: break-word; }

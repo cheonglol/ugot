@@ -8,6 +8,9 @@
   import { attachKeys } from './lib/keys.js'
 
   let say = '', heard = 'mic muted'
+  let voice = '0'      // 0 and 1 are the two voices the robot ships with
+  let logs = []
+  let logSince = 0
   const BUILD = '__BUILD__'
 
   // The camera is an MJPEG stream: one long response. If it breaks, the <img>
@@ -20,18 +23,34 @@
   $: camAge = $data?.now?.cam_age
   $: if (camAge != null && camAge > 3 && camTick++ % 10 === 0) camRetry()
 
+  async function pullLog() {
+    try {
+      const r = await (await fetch(`/log?since=${logSince}`)).json()
+      if (r?.lines?.length) {
+        logSince = r.lines[r.lines.length - 1].n
+        logs = [...logs, ...r.lines].slice(-120)
+      }
+    } catch { /* the next poll will catch up */ }
+  }
+
   onMount(() => {
     loadConfig(); startPolling(300)
     const detach = attachKeys(() => $cfg?.joints)
-    return detach
+    const logTimer = setInterval(pullLog, 1500)
+    pullLog()
+    return () => { detach(); clearInterval(logTimer) }
   })
 
   $: s = $data ? lastSample($data) : null
 
   function doSay() {
     if (!say.trim()) return
-    post('/say?text=' + encodeURIComponent(say))
+    post('/say?voice=' + voice + '&text=' + encodeURIComponent(say))
     say = ''
+  }
+  // Enter sends, Shift+Enter starts a new line
+  function sayKey(e) {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); doSay() }
   }
 </script>
 
@@ -44,13 +63,26 @@
       {#if s}pitch {s.pitch} roll {s.roll} batt {s.batt}%{:else}no data{/if}
     </span></div>
     <div class="row">
-      <input placeholder="type what it should say" bind:value={say} on:keydown={e => e.key === 'Enter' && doSay()} style="flex:1;min-width:110px">
+      <textarea class="say" rows="3" placeholder="type what it should say&#10;enter sends, shift+enter makes a new line"
+        bind:value={say} on:keydown={sayKey}></textarea>
+      <select bind:value={voice} title="which voice speaks">
+        <option value="0">male</option>
+        <option value="1">female</option>
+      </select>
       <button on:click={doSay}>say</button>
     </div>
     <div class="row">
       <button on:click={() => post('/battery').then(r => heard = 'battery ' + r?.level + '%')}>battery</button>
       <button on:click={() => post('/listen')}>listen</button>
       <span class="k">{heard}</span>
+    </div>
+    <div class="logbox">
+      <div class="ptitle">log</div>
+      {#each logs as l (l.n)}
+        <div class="logline"><span class="k">{l.t}s</span> {l.msg}</div>
+      {:else}
+        <div class="logline k">nothing yet</div>
+      {/each}
     </div>
   </div>
 

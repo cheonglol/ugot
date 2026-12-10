@@ -17,7 +17,7 @@ from .state import drive, jog, goal, spin, clamp, tts, ttsq, listen, held
 from .state import batt, lift, flex, hold_req, nudge, stops, tiltroll, deadzone, dzcal, level
 from .state import grab, offsets, liftp, pose_cache, roll_guard, fastlast, TUNE
 from .state import load_flex_poses, drive_group, now, CALIB_FILE, DRIVE_INVERT, clear_motion
-from .state import devices_error, hits
+from .state import devices_error, hits, logs, log
 
 
 PAGE_FILE = os.path.join(HERE, "src", "page.html")
@@ -443,6 +443,14 @@ class H(BaseHTTPRequestHandler):
                 tiltroll["to"] = None
                 flex["targets"] = None
             self._send(200, json.dumps({"to": to, "targets": {str(k): v for k, v in tgt.items()}}).encode())
+        elif u.path == "/log":
+            try:
+                since = int(float(q.get("since", ["0"])[0]))
+            except ValueError:
+                since = 0
+            with lock:
+                rows = [r for r in logs if r["n"] > since]
+            self._send(200, json.dumps({"lines": rows}).encode())
         elif u.path == "/level":
             with lock:
                 if "on" in q:

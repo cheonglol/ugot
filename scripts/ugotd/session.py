@@ -24,7 +24,7 @@ from .state import drive, jog, goal, spin, clamp, tts, ttsq, listen, held, prof
 from .state import batt, lift, flex, hold_req, nudge, watch, manual, last_cmd
 from .state import stops, tiltroll, deadzone, dzcal, level, grab, offsets, liftp, pose_cache
 from .state import roll_guard, announced, charge_cycle, load_flex_poses, discover, drive_group
-from .state import now, BATT_LINES, LOW_LINE
+from .state import now, BATT_LINES, LOW_LINE, log
 
 
 def _poller_session():
@@ -40,6 +40,7 @@ def _poller_session():
             time.sleep(3.0)
     sdk["bot"] = bot                      # the fast path needs a live handle
     sen.servo_fails = 0
+    log("connected to %s" % ADDR)
     global devices
     found = discover(bot)
     if any(found.values()):
@@ -138,6 +139,8 @@ def _poller_session():
 
             rec = dict(state)
             rec["t"] = now()
+            rec["batt"] = batt["v"]          # the page reads samples, not the dict
+            rec["chg"] = batt["chg"]
             t = time.time()
             if reading and slot == 0 and tick % 4 == 0:
                 if sen.read_gyro(bot, rec, t):
@@ -307,7 +310,7 @@ def _poller_session():
                     was = entry[3] if entry and len(entry) > 3 else 0
                     rec.setdefault("stalled", []).append(j)
                     stops.setdefault(int(j), []).append((cur, 1 if was > 0 else -1))
-                    print("stall guard: joint", j, "stopped at", cur)
+                    log("stall guard: joint %d stopped at %.0f" % (j, cur))
 
             # fine trim: move one joint by a degree or two and stop there
             with lock:
@@ -456,7 +459,7 @@ def _poller_session():
                                 json.dump(blob, fh, indent=2)
                         except Exception as e:
                             print("deadzone save failed:", e)
-                        print("deadzone measured:", levers, "roll", round(roll0, 1), "->", round(seed, 1))
+                        log("deadzone: %s" % levers)
                     elif t_now - z["t0"] > 10.0:
                         with lock:
                             dzcal["on"] = False
@@ -483,7 +486,7 @@ def _poller_session():
                 elif (abs(pitch - lv["set"]) > 20.0 or (roll is not None and abs(roll) > 25.0)):
                     with lock:          # thrown over: stop trying, this is not level
                         level["on"] = False
-                    print("level: switched off, attitude %.1f pitch %.1f roll" % (pitch, roll or 0))
+                    log("level: off, pitch %.1f roll %.1f" % (pitch, roll or 0))
                 elif now_lv < lv["pulse_until"]:
                     sp = 8 * (1 if lv["p0"] else 1)
                     d = lv["sign"] if lv["sign"] else 1
@@ -501,7 +504,7 @@ def _poller_session():
                         act.servo(int(C.J_TILT_R), 0)
                         with lock:
                             level.update(on=False, pulses=0)
-                        print("level: gave up after %d pulses, pitch %.1f" % (lv["limit"], pitch))
+                        log("level: gave up after %d pulses, pitch %.1f" % (lv["limit"], pitch))
                     elif lv["sign"] is None:
                         with lock:
                             level.update(sign=1, phase="probe", p0=pitch,
@@ -531,7 +534,7 @@ def _poller_session():
                         act.servo(int(j), 0)
                     with lock:
                         grab["targets"] = None
-                    print("grab: gave up, %.1f s over" % (elapsed - g["T"]))
+                    log("grab: gave up, %.1f s over" % (elapsed - g["T"]))
                     g["targets"] = None
                 done = True
                 for j in (g["joints"] if g["targets"] else ()):
@@ -566,7 +569,7 @@ def _poller_session():
                 if done and g["targets"] is not None:
                     with lock:
                         grab["targets"] = None
-                    print("grab: arrived")
+                    log("grab: arrived")
 
             # coordinated lift: W and S move a single progress value, and every
             # joint follows its interpolated target. That is how a tractor arm

@@ -73,6 +73,15 @@ marks = []
 devices = {}
 devices_error = {"n": 0}      # failed discovery calls: an empty bus is not a fact
 hits = {}                     # route -> request count, to see who is driving what
+logs = deque(maxlen=300)      # newest last: what the page shows under the battery
+_logseq = {"n": 0}
+
+
+def log(msg):
+    """One line of history. Replaces silence: a failure that only printed to a
+    file nobody reads is a failure nobody knows about."""
+    _logseq["n"] += 1
+    logs.append({"n": _logseq["n"], "t": round(time.time() - t0, 1), "msg": str(msg)[:200]})
 jpeg = {"bytes": None, "t": 0.0, "n": 0}
 DRIVE_ACCEL = 100000.0  # no ramp: the wheel speed is whatever you asked for, now
 drive = {"l": 0, "r": 0, "t": 0.0, "applied": (0, 0), "v": (0.0, 0.0)}
