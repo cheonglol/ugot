@@ -150,7 +150,9 @@ class H(BaseHTTPRequestHandler):
                 self._send(400, b'{"error":"empty"}')
                 return
             with lock:
-                item = {"id": ttsq["next_id"], "text": text[:400], "state": "pending"}
+                vq = (q.get("voice") or ["0"])[0] == "1"
+                item = {"id": ttsq["next_id"], "text": text[:400], "state": "pending",
+                        "voice": 1 if vq else 0}
                 ttsq["next_id"] += 1
                 ttsq["items"].append(item)
             self._send(200, json.dumps(item).encode())

@@ -652,8 +652,10 @@ def _poller_session():
                         q["started"] = time.time()
                         q["dur"] = max(1.0, 0.062 * len(nxt["text"]) + 0.8)
                         line = nxt["text"]
+                        line_voice = int(nxt.get("voice", 0))
                 else:
                     line = None
+                    line_voice = 0
                 if q["busy"] and line is None and time.time() - q["started"] > q["dur"]:
                     for i in q["items"]:
                         if i["state"] == "speaking":
@@ -661,7 +663,7 @@ def _poller_session():
                     q["busy"] = False
             if line:
                 try:
-                    bot.play_audio_tts(line, voice_type=0, wait=False)
+                    bot.play_audio_tts(line, voice_type=line_voice, wait=False)
                 except Exception as e:
                     with lock:
                         for i in ttsq["items"]:
