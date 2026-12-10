@@ -1,0 +1,712 @@
+"""The poller: one gRPC client, one tick, every controller in order.
+
+Only this thread touches the robot's SDK. The tick is flat on purpose - read,
+then let each controller state its intent, then flush the bus once - so the order
+is visible top to bottom. No controller writes to the hardware itself.
+
+The supervisor in poller() rebuilds the session when the robot stops answering,
+so a dropped Wi-Fi link recovers without a restart.
+"""
+
+import contextlib
+import io
+import json
+import time
+
+from ugot import ugot
+
+from .state import *      # shared dicts: mutated in place, never rebound
+from .state import _volume, HERE, LOGPATH, ADDR, RATE, REFRESH, DEADMAN, JOG_DEADMAN
+from .state import DRIVE_INVERT, DRIVE_ACCEL, JOG_ACCEL, JOG_KICK, JOG_FAST, GRACE, HOLD_MAX
+from .state import TUNE, C, act, sen, lock, stop_event, buf, marks, devices, jpeg
+from .state import drive, jog, goal, spin, clamp, tts, ttsq, listen, held, prof
+from .state import batt, lift, flex, hold_req, nudge, watch, manual, last_cmd
+from .state import stops, tiltroll, deadzone, grab, offsets, liftp, pose_cache
+from .state import roll_guard, announced, charge_cycle, load_flex_poses, discover, drive_group
+from .state import now, BATT_LINES, LOW_LINE
+
+
+def _poller_session():
+    # the robot may be rebooting: wait for it instead of dying
+    while True:
+        try:
+            bot = ugot.UGOT()
+            bot.initialize(ADDR)
+            time.sleep(0.3)
+            break
+        except Exception as e:
+            print("waiting for robot:", str(e).splitlines()[0])
+            time.sleep(3.0)
+    sdk["bot"] = bot                      # the fast path needs a live handle
+    sen.servo_fails = 0
+    global devices
+    devices.clear(); devices.update(discover(bot))
+    last_refresh = time.time()
+    try:
+        bot.open_camera()
+    except Exception:
+        pass
+
+    state = {"t": 0.0}
+    tick = 0
+    last_ok = time.time()
+    with open(LOGPATH, "w") as f:
+        while not stop_event.is_set():
+            tick += 1
+            slot = (tick // 3) % 4
+            reading = (tick % 3) == 0
+            _t0 = time.perf_counter()
+            now_l = time.time()
+            with lock:
+                latch = [(j, v) for j, (v, ts) in held.items() if now_l - ts < HOLD_MAX]
+                expired = [j for j, (v, ts) in held.items() if now_l - ts >= HOLD_MAX]
+                for j in expired:
+                    held.pop(j, None)
+            # A held joint states its speed every tick. The bus expires the
+            # intent when the ticks stop, so a lost release cannot run away.
+            for j, v in latch:
+                act.servo(j, v)
+            for j in expired:
+                act.stop_servo(j)
+            if time.time() - last_refresh > REFRESH:
+                devices.clear(); devices.update(discover(bot))
+                last_refresh = time.time()
+
+            if tick % max(1, int(TUNE.get('cam_every', 20))) == 0:
+                _c0 = time.perf_counter()
+                try:
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        frame = bot.read_camera_data()
+                    prof['cam'] = (time.perf_counter()-_c0)*1000
+                    if frame:
+                        if cam_state["s"] != "ok":
+                            cam_state["s"] = "ok"
+                            print("camera: frames")
+                        with lock:
+                            jpeg["bytes"] = frame
+                            jpeg["t"] = time.time()
+                except Exception:
+                    pass
+
+            # vice state, every 2 s
+            if time.time() - clamp.get("t", 0) > 2.0:
+                clamp["t"] = time.time()
+                try:
+                    st = bot.mechanical_get_clamp_status()
+                    if isinstance(st, list) and st:
+                        st = st[0]
+                    clamp["status"] = st
+                except Exception:
+                    pass
+
+            # battery, every 2 s; the reading barely changes and the call is not free
+            if time.time() - batt["t"] > 2.0:
+                try:
+                    ps = bot.get_power_status()
+                    batt["v"] = int(ps[0])
+                    batt["chg"] = bool(ps[1]) or (len(ps) > 2 and ps[2] == 2)
+                except Exception:
+                    pass
+                batt["t"] = time.time()
+                v = batt["v"]
+                if v is not None:
+                    chg_state = "chg" if batt["chg"] else "dis"
+                    if charge_cycle["state"] != chg_state:
+                        charge_cycle["state"] = chg_state
+                        announced.clear()
+                    say = None
+                    if chg_state == "chg":
+                        for thr in (30, 80, 100):
+                            if v >= thr and thr not in announced:
+                                announced.add(thr)
+                                say = BATT_LINES[thr]
+                    else:
+                        if v <= 30 and "low" not in announced:
+                            announced.add("low")
+                            say = LOW_LINE
+                    if say:
+                        with lock:
+                            tts["text"] = say
+                            tts["voice"] = 0
+                        print("battery announce:", v, "%", say)
+
+            rec = dict(state)
+            rec["t"] = now()
+            t = time.time()
+            if reading and slot == 0 and tick % 4 == 0:
+                if sen.read_gyro(bot, rec, t):
+                    last_ok = t
+            # A closed-loop move needs angles now; otherwise once a second is
+            # enough to draw the page, and it leaves the loop free to command.
+            busy = (bool(goal.get("queue")) or bool(flex.get("targets"))
+                    or tiltroll.get("to") is not None or bool(grab.get("targets"))
+                    or bool(nudge) or bool(held)
+                    or any(d.get("target") for d in jog.values()))
+            sids = sorted(devices["servo"]) if (busy or tick % 10 == 0) else []
+            _s0 = time.perf_counter()
+            if sids:
+                before = {s: rec.get("s%d" % s) for s in sids}
+                sen.read_servos(bot, sids, rec, offsets, t)
+                if sen.last_error:
+                    rec["serr"] = sen.last_error
+                else:
+                    rec.pop("serr", None)
+                for s in sids:
+                    if before[s] is not None and rec.get("s%d" % s) is not None:
+                        if (abs(rec["s%d" % s] - before[s]) > 1.2
+                                and t - last_cmd.get(int(s), 0) > 0.5):
+                            manual[int(s)] = t + 1.2     # a hand moved it
+                prof['servo'] = (time.perf_counter()-_s0)*1000
+
+            _m0 = time.perf_counter()
+            if tick % 5 == 0:
+                present = [m for m in (21, 31) if m in devices.get("motor", ())]
+                sen.read_motor_angles(bot, present, rec, t)
+                sen.read_motors(bot, sorted(devices["motor"]), rec, t)
+            prof['mot'] = (time.perf_counter()-_m0)*1000
+            if tick % 20 == 0:
+                sen.read_distance(bot, sorted(devices["distance"]), rec, t)
+
+            # whatever was not read this tick keeps its last value, with its age
+            known, ages = sen.snapshot(t)
+            for k, v in known.items():
+                rec.setdefault(k, v)
+            rec["age"] = ages
+
+            # drive with deadman
+            with lock:
+                l, r, ts = drive["l"], drive["r"], drive["t"]
+            age = time.time() - ts
+            want = (l, r) if age <= DEADMAN else (0, 0)
+            if True:   # always re-send: the applied-cache could stick and the robot kept the old command
+                # Raw motor speeds: the only drive path that actually moves this
+                # robot today. The wheelleg_* form calls are accepted and ignored
+                # until a model is selected on the robot's own screen.
+                L, R = want
+                now_d = time.time()
+                ddt = min(0.5, max(0.005, now_d - drive.get("tt", now_d)))
+                drive["tt"] = now_d
+                vl, vr = drive["v"]
+                vl += max(-DRIVE_ACCEL * ddt, min(DRIVE_ACCEL * ddt, L - vl))
+                vr += max(-DRIVE_ACCEL * ddt, min(DRIVE_ACCEL * ddt, R - vr))
+                if abs(L) < 0.5 and abs(vl) < 1.0: vl = 0.0
+                if abs(R) < 0.5 and abs(vr) < 1.0: vr = 0.0
+                drive["v"] = (vl, vr)
+                send_l = int(vl * DRIVE_INVERT["l"])
+                send_r = int(vr * DRIVE_INVERT["r"])
+                # Announce every tick. The bus dedupes on the wire, and an
+                # intent it stops receiving expires and stops the wheels: that
+                # is the deadman, in one place instead of three.
+                for m in drive_group("l"):
+                    act.motor(m, send_l)
+                for m in drive_group("r"):
+                    act.motor(m, send_r)
+                drive["sent"] = (send_l, send_r)
+                drive["applied"] = want
+                rec["wheel"] = [int(vl), int(vr)]
+
+            # joint jogs: ramp up, honour the deadman, and re-send every tick.
+            # Re-sending matters: a single speed command makes the servo time out
+            # and stop, so a held key moved the arm once and then nothing.
+            with lock:
+                jitems = [(j, dict(d)) for j, d in jog.items()]
+            jdt = 1.0 / RATE
+            with lock:
+                flexing = set(flex["targets"].keys()) if flex.get("targets") else set()
+            for j, d in jitems:
+                if int(j) in flexing:
+                    continue   # the flex controller owns this joint right now
+                if d["target"] and not d.get("since"):
+                    d["since"] = time.time()
+                elif not d["target"]:
+                    d["since"] = 0.0
+                if d.get("since") and time.time() - d["since"] > 8.0:
+                    d["target"] = 0          # a held key cannot run forever
+                target = d["target"] if (time.time() - d["ts"]) <= JOG_DEADMAN else 0
+                v = d["v"]
+                if v < target:
+                    v = min(target, v + JOG_ACCEL * jdt)
+                elif v > target:
+                    v = max(target, v - JOG_ACCEL * jdt)
+                sent = int(round(v))
+                if sent and abs(sent) < JOG_KICK:
+                    sent = JOG_KICK if sent > 0 else -JOG_KICK
+                roll_now = rec.get("roll")
+                if int(j) in C.TILT_JOINTS and roll_now is not None:
+                    ceiling = roll_guard["max"]
+                    growing = abs(roll_now) >= abs(roll_guard["last"])
+                    if ceiling is not None and abs(roll_now) >= abs(ceiling) + 1.0 and growing:
+                        sent = 0          # never past the pose where all four wheels touch
+                    elif abs(roll_now) >= 30.0 and growing:
+                        sent = 0          # hard stop if the capture is missing
+                ang = rec.get("s%d" % j)
+                if manual.get(int(j), 0) > time.time():
+                    sent = 0                      # being moved by hand: hands off
+                if int(j) == C.J_WRIST and sent:
+                    # half speed on the wrist: full speed on alternate ticks only,
+                    # because the servo ignores anything under ~10 anyway
+                    if tick % 2:
+                        sent = 0
+                if ang is not None:
+                    for (stop_ang, stop_dir) in stops.get(int(j), ()):
+                        if stop_dir * sent > 0 and abs(ang - stop_ang) < 3.0:
+                            sent = 0          # it stalled here before: do not try again
+                    if ang >= C.SERVO_MAX and sent > 0:
+                        sent = 0
+                    elif ang <= C.SERVO_MIN and sent < 0:
+                        sent = 0
+                if sent and d["sent"] != sent:
+                    if j not in watch and rec.get("s%d" % j) is not None:
+                        # slow commands get a longer grace: a speed-10 jog moves
+                        # well under a degree in a second
+                        win = C.STALL_WINDOW_SLOW if abs(sent) < 20 else C.STALL_WINDOW_FAST
+                        watch[j] = (time.time(), rec["s%d" % j], win)
+                act.servo(int(j), sent)
+                d["sent_at"] = time.time()
+                d["ts"] = d["ts"]
+                with lock:
+                    if j in jog:
+                        jog[j].update(v=v, sent=sent, since=d.get("since", 0.0), target=d["target"])
+
+            # stall guard: if a joint is commanded but does not move, it is
+            # pushing against a stop. Stop it at once - that is what heats the
+            # servo and eventually freezes the whole chain.
+            for j in list(watch.keys()):
+                started, ang0 = watch[j][0], watch[j][1]
+                cur = rec.get("s%d" % j)
+                if cur is None or not sen.fresh("s%d" % j):
+                    continue
+                if abs(cur - ang0) >= C.STALL_MIN_DEG:
+                    watch[j] = (time.time(), cur)   # moving: reset the clock
+                elif time.time() - started > watch[j][2]:
+                    try:
+                        act.servo(int(j), 0)
+                        act.stop_servo(int(j))
+                    except Exception:
+                        pass
+                    with lock:
+                        if j in jog:
+                            jog[j]["target"] = 0
+                            jog[j]["v"] = 0.0
+                    watch.pop(j, None)
+                    rec.setdefault("stalled", []).append(j)
+                    was = jog.get(int(j), {}).get("target", 0)
+                    stops.setdefault(int(j), []).append((cur, 1 if was > 0 else -1))
+                    print("stall guard: joint", j, "stopped at", cur)
+
+            # fine trim: move one joint by a degree or two and stop there
+            with lock:
+                nitem = list(nudge.items())
+            for j, tgt in nitem:
+                cur = rec.get("s%d" % j)
+                if cur is None:
+                    continue
+                err = tgt - cur
+                if abs(err) <= 0.8:
+                    try:
+                        act.servo(int(j), 0)
+                        act.stop_servo(int(j))
+                    except Exception:
+                        pass
+                    with lock:
+                        nudge.pop(j, None)
+                    continue
+                sp = int(max(-10, min(10, err * 6)))
+                if abs(sp) < 8:
+                    sp = 8 if sp > 0 else -8
+                try:
+                    act.servo(int(j), sp)
+                except Exception:
+                    pass
+
+            # hold: lock every joint in place. Stops the sag, hums instead.
+            with lock:
+                want_hold = hold_req["on"]
+                hold_req["on"] = False
+            if want_hold:
+                act.lock_servos((21, 51, 61, 62, 63, 64))
+
+            # volume, applied once when it changes
+            with lock:
+                vol = _volume["v"]
+                if vol is not None:
+                    _volume["v"] = None
+            if vol is not None:
+                try:
+                    bot.set_volume(int(vol))
+                except Exception:
+                    pass
+
+            # tilt on roll feedback: the arms have a deadzone, so push until the
+            # gyro actually moves. 21 negative / 51 positive raises roll.
+            with lock:
+                tr = dict(tiltroll)
+            if tr["to"] is not None:
+                roll_now = rec.get("roll")
+                if roll_now is None:
+                    pass
+                else:
+                    err = tr["to"] - roll_now
+                    if tr.get("sign") is None:
+                        with lock:
+                            tiltroll["sign"] = 1 if err > 0 else -1
+                    elif (err > 0) != (tr["sign"] > 0):
+                        with lock:
+                            tiltroll["to"] = None      # crossed the target: stop, do not reverse
+                    lim = roll_guard.get("max")
+                    if abs(err) <= 0.7 or (lim is not None and roll_now >= lim and err > 0):
+                        for j in C.TILT_JOINTS:
+                            try:
+                                act.servo(int(j), 0)
+                            except Exception:
+                                pass
+                        with lock:
+                            tiltroll["to"] = None
+                    else:
+                        if time.time() - tr["t0"] > 6.0:
+                            with lock:
+                                tiltroll["to"] = None
+                            print("tilt: gave up, no roll change in 6 s")
+                        # deadzone: from flat, the first degrees of arm travel tilt
+                        # nothing. Jump to the recorded deadzone end instead of
+                        # regulating through slack.
+                        sp = int(max(-38, min(38, err * 4)))
+                        if abs(sp) < 12:
+                            sp = 12 if sp > 0 else -12
+                        dz_l = deadzone.get("21")
+                        dz_r = deadzone.get("51")
+                        a_l = rec.get("s21")
+                        a_r = rec.get("s51")
+                        if dz_l is not None and a_l is not None and err > 0:
+                            if a_l > dz_l - 2:
+                                sp = 40            # still in slack: drive it out
+                        if dz_r is not None and a_r is not None and err > 0:
+                            if a_r < dz_r + 2:
+                                sp = 40
+                        try:
+                            act.servo(int(C.J_TILT_L), -sp)
+                            act.servo(int(C.J_TILT_R), sp)
+                        except Exception:
+                            pass
+
+            # time-synchronised move: every joint travels its own distance in the
+            # same wall-clock time, so they arrive together like a grabber.
+            with lock:
+                g = dict(grab)
+            if g["targets"]:
+                left = g["T"] - (time.time() - g["t0"])
+                done = True
+                for j in g["joints"]:
+                    tgt = g["targets"].get(int(j))
+                    cur = rec.get("s%d" % j)
+                    if tgt is None or cur is None:
+                        continue
+                    err = tgt - cur
+                    if abs(err) <= 2.0:
+                        try:
+                            act.servo(int(j), 0)
+                        except Exception:
+                            pass
+                        continue
+                    done = False
+                    if left <= 0.15:
+                        sp = 40 if err > 0 else -40
+                    else:
+                        sp = err / left * 0.9          # arrive exactly when time is up
+                    sp = int(max(-50, min(50, sp)))
+                    if abs(sp) < 12:
+                        sp = 12 if sp > 0 else -12
+                    try:
+                        act.servo(int(j), sp)
+                    except Exception:
+                        pass
+                if done:
+                    with lock:
+                        grab["targets"] = None
+                    print("grab: arrived")
+
+            # coordinated lift: W and S move a single progress value, and every
+            # joint follows its interpolated target. That is how a tractor arm
+            # works - the bicep cannot rise alone, the forearm must give.
+            if time.time() - liftp["ts"] < 1.0:
+                try:
+                    poses = load_flex_poses()
+                    if not poses:
+                        raise RuntimeError("no poses")
+                    a, b = poses["pickup"], poses["extended"]
+                    pr = max(0.0, min(1.0, liftp["p"]))
+                    tgt = {}
+                    for k in a:
+                        if k in b and int(k) in (62, 63, 64):   # not the base
+                            tgt[int(k)] = float(a[k]) + (float(b[k]) - float(a[k])) * pr
+                    with lock:
+                        flex["targets"] = tgt
+                        flex["t0"] = time.time()   # never time out while lifting
+                except Exception:
+                    pass
+
+            # smooth arm flex: every tick, nudge each joint toward its target with
+            # a speed proportional to the remaining error, capped low so it eases
+            # in instead of slamming. Ends when every joint is within 3 degrees.
+            with lock:
+                fl = dict(flex)
+                if fl["targets"] and not fl.get("t0"):
+                    flex["t0"] = time.time()
+                    fl["t0"] = flex["t0"]
+            if fl["targets"] and time.time() - (fl.get("t0") or 0) > 15.0:
+                with lock:
+                    flex["targets"] = None
+                    flex["t0"] = 0.0
+                    flex["last"] = {}
+                print("flex: gave up after 15 s")
+                fl["targets"] = None
+            if fl["targets"]:
+                done = True
+                seen = 0
+                for j, tgt in fl["targets"].items():
+                    cur = rec.get("s%d" % j)
+                    if cur is None:
+                        done = False      # no reading yet: not finished, just unknown
+                        continue
+                    seen += 1
+                    err = tgt - cur
+                    if abs(err) <= 3.0:
+                        try:
+                            act.servo(int(j), 0)
+                            act.stop_servo(int(j))
+                        except Exception:
+                            pass
+                        continue
+                    done = False
+                    sp = int(max(-TUNE['flex_cap'], min(TUNE['flex_cap'], err * TUNE['flex_gain'])))
+                    if abs(sp) < 14:
+                        sp = 14 if sp > 0 else -14
+                    try:
+                        act.servo(int(j), sp)
+                    except Exception:
+                        pass
+                if done and seen == len(fl["targets"]):
+                    with lock:
+                        flex["targets"] = None
+                        flex["t0"] = 0.0
+                        flex["last"] = {}
+
+            # shell lift by motor ANGLE, both motors driven to the same target
+            with lock:
+                d = lift["cmd"]
+                if d is not None:
+                    lift["cmd"] = None
+            if d is not None:
+                try:
+                    ref = bot.read_motor_angle(31)
+                    cur = float(ref["31"]) if "31" in ref else 0.0
+                    target = max(-180, min(180, cur + d))
+                    bot.turn_motor_angle(31, int(round(target)), 900, wait=False)
+                    bot.turn_motor_angle(21, int(round(target)), 900, wait=False)
+                    rec["lift_to"] = round(target, 1)
+                except Exception as e:
+                    rec["lift_err"] = str(e)[:50]
+
+            # queued voice messages: speak one line at a time, mark each done so the
+
+            # page can show progress. Duration is estimated from length.
+            with lock:
+                q = ttsq
+                if not q["busy"] and q["items"]:
+                    nxt = next((i for i in q["items"] if i["state"] == "pending"), None)
+                    if nxt:
+                        nxt["state"] = "speaking"
+                        q["busy"] = True
+                        q["started"] = time.time()
+                        q["dur"] = max(1.0, 0.062 * len(nxt["text"]) + 0.8)
+                        line = nxt["text"]
+                else:
+                    line = None
+                if q["busy"] and line is None and time.time() - q["started"] > q["dur"]:
+                    for i in q["items"]:
+                        if i["state"] == "speaking":
+                            i["state"] = "done"
+                    q["busy"] = False
+            if line:
+                try:
+                    bot.play_audio_tts(line, voice_type=0, wait=False)
+                except Exception as e:
+                    with lock:
+                        for i in ttsq["items"]:
+                            if i["state"] == "speaking":
+                                i["state"] = "error: " + str(e)[:40]
+                        ttsq["busy"] = False
+
+            # typed speech
+            with lock:
+                say, voice = tts["text"], tts["voice"]
+                if say:
+                    tts["text"] = None
+            if say:
+                try:
+                    bot.play_audio_tts(say, voice_type=int(voice), wait=False)
+                except Exception as e:
+                    with lock:
+                        listen["text"] = "tts failed: " + str(e)[:60]
+
+            # press-to-talk: the only way to know what the robot hears.
+            # Muted by default: nothing listens unless this counter moves.
+            with lock:
+                ask = (listen["req"] != listen["done"]) or listen["on"]
+                if ask:
+                    listen["done"] = listen["req"]
+            if ask:
+                try:
+                    heard = bot.start_audio_asr()
+                    with lock:
+                        listen["text"] = heard
+                        listen["t"] = now()
+                except Exception as e:
+                    with lock:
+                        listen["text"] = "asr failed: " + str(e)[:60]
+
+            # clamp: real open/close on the Clamp device, not a servo angle
+            with lock:
+                c = clamp["cmd"]
+            if c:
+                try:
+                    if c == "close":
+                        bot.mechanical_clamp_close()
+                    else:
+                        bot.mechanical_clamp_release()
+                    time.sleep(0.2)
+                    with lock:
+                        clamp["status"] = bot.mechanical_get_clamp_status()
+                        clamp["cmd"] = None
+                except Exception as e:
+                    with lock:
+                        clamp["cmd"] = None
+                        clamp["status"] = "error: " + str(e)[:60]
+
+            # one-motor test pulse: spin m at s until "until", then stop
+            with lock:
+                sp = dict(spin)
+            if sp["m"] is not None:
+                if time.time() < sp["until"]:
+                    try:
+                        act.motor(int(sp["m"]), int(sp["s"]))
+                    except Exception:
+                        pass
+                else:
+                    try:
+                        act.motor(int(sp["m"]), 0)
+                        act.stop_motor(int(sp["m"]))
+                    except Exception:
+                        pass
+                    with lock:
+                        spin["m"] = None
+
+            # position goal: one joint at a time, small pulses, settle between.
+            # Driving several at once made the chain chase itself (61 overshot by
+            # 170 degrees), because each joint changes its neighbour's load.
+            with lock:
+                pending = goal.get("queue")
+            if pending:
+                j = pending[0]
+                tgt = goal["targets"][j]
+                cur = rec.get("s%d" % j)
+                if cur is None:
+                    with lock:
+                        pending.pop(0)
+                else:
+                    err = tgt - cur
+                    if abs(err) <= 3.0 or goal.get("settle", 0) > 40:
+                        with lock:
+                            pending.pop(0)
+                            goal["settle"] = 0
+                        try:
+                            act.servo(int(j), 0)
+                            act.stop_servo(int(j))
+                        except Exception:
+                            pass
+                    else:
+                        with lock:
+                            goal["settle"] = goal.get("settle", 0) + 1
+                        speed = int(max(-28, min(28, err * 1.2)))
+                        if abs(speed) < 14:
+                            speed = 14 if speed > 0 else -14
+                        act.servo(j, speed)   # the next tick re-decides, no sleep
+
+            act.flush(bot)
+            rec["cmd"] = act.snapshot()
+
+            if rec.get("roll") is not None:
+                roll_guard["last"] = rec["roll"]
+            with lock:
+                buf.append(rec)
+            if tick % 20 == 0:            # batch the log: a flush per tick costs ~ms
+                f.write(json.dumps(rec) + "\n")
+                f.flush()
+            prof['reads'] = (time.perf_counter()-_t0)*1000
+            prof['tick'] = (time.perf_counter()-_t0)*1000
+            if tick % 40 == 0:
+                print("prof:", {k: round(v,1) for k,v in prof.items()})
+            state = rec
+            # A dead channel returns empty replies instead of raising, so nothing
+            # would ever reconnect. If the robot has said nothing for five
+            # seconds, bail out: the supervisor builds a fresh client.
+            if time.time() - last_ok > 6.0:
+                raise RuntimeError("no data from the robot for 5 s - reconnecting")
+            if sen.servo_fails >= 40:
+                raise RuntimeError("servo bus empty 40 times - reconnecting")
+            time.sleep(0.005)
+
+
+def camera_loop():
+    # own connection and thread: frames at 10 fps whatever the control loop does
+    while not stop_event.is_set():
+        try:
+            cb = ugot.UGOT()
+            cb.initialize(ADDR)
+            cb.open_camera()
+            while not stop_event.is_set():
+                with contextlib.redirect_stdout(io.StringIO()):
+                    frame = cb.read_camera_data()
+                if frame:
+                    if cam_state["s"] != "ok":
+                        cam_state["s"] = "ok"
+                        print("camera: frames")
+                    with lock:
+                        jpeg["bytes"] = frame
+                        jpeg["t"] = time.time()
+                    time.sleep(0.1)
+                else:
+                    time.sleep(0.05)
+        except Exception as e:
+            if cam_state["s"] != "err":
+                cam_state["s"] = "err"
+                print("camera thread:", str(e).splitlines()[0])
+            stop_event.wait(2.0)
+
+
+def poller():
+    """Runs the session; if it dies, start it again rather than leaving a dead server."""
+    while not stop_event.is_set():
+        try:
+            _poller_session()
+        except Exception as e:
+            print("poller crashed, restarting:", str(e).splitlines()[0])
+            time.sleep(2.0)
+
+
+
+
+def _release_everything():
+    try:
+        bot = ugot.UGOT(); bot.initialize(ADDR); time.sleep(0.2)
+        for m in (21, 31, 41, 51):
+            try: bot.turn_motor_speed(m, 0); bot.stop_motor(m, lock=False)
+            except Exception: pass
+        for j in (21, 51, 61, 62, 63, 64):
+            try: bot.turn_servo_speed(j, 0); bot.stop_servo(j, lock=False)
+            except Exception: pass
+        print("hardware released")
+    except Exception as e:
+        print("release skipped:", str(e).splitlines()[0])
+
+

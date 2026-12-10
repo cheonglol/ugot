@@ -1,0 +1,188 @@
+"""Shared state: constants, addresses and every mutable dict the program uses.
+
+This module holds data and helpers, no controllers. It exists so the session and
+the HTTP layer can share one set of objects without importing each other.
+
+Original module docstring follows.
+
+Camera feed, driving, arm control and the device graphs, over HTTP.
+
+    .venv/bin/python scripts/telemetry.py 192.168.100.46 8765
+
+Two threads, one connection rule:
+
+  poller        owns the gRPC client. Reads sensors, runs every controller, and
+                hands the result to the actuator bus once per tick.
+  HTTP          never touches the SDK. A handler only writes an intent into a
+                shared dict, which the poller reads on its next tick.
+
+controllers -> intents -> control.Actuators.flush() -> robot
+
+That is the whole control model. A controller states the speed it wants for a
+joint or motor; the bus writes one command per device per tick, re-sends it while
+it is wanted, and stops the device when the intent expires. No controller can
+fight another over the wire, and a crashed controller stops its own device.
+
+Endpoints: / /data /drive /latch /latchdrive /jog /go /nudge /pose /grab /flex
+/tilt /tiltroll /clamp /hold /quiet /neutral /stick /spin /capture /calib /zero
+/threshold /deadzone /say /sayq /listen /volume /battery /config /stream /snap.jpg
+"""
+
+import contextlib
+import io
+import json
+import os
+import sys
+import threading
+import time
+from collections import deque
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse, parse_qs
+
+from ugot import ugot
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..", "src"))
+import config as C
+from .actuators import Actuators
+from .sensors import Sensors
+
+ADDR = sys.argv[1] if len(sys.argv) > 1 else "192.168.100.46"
+PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8765
+BUILD_ID = time.strftime("%H%M%S")
+RATE = 10.0
+REFRESH = 15.0
+DEADMAN = 0.6
+JOG_DEADMAN = 0.30   # arm stops quickly; drive keeps the longer one
+DRIVE_MOTORS = {"l": list(C.DRIVE_L), "r": list(C.DRIVE_R)}
+# Both motors are wired mirrored on this build: forward commands drove the robot
+# backwards and turning was reversed. Values here are the server-side polarity,
+# so a client sending +speed means "that side forward".
+DRIVE_INVERT = {"l": -1, "r": -1}
+
+# scripts/ugotd/state.py -> repo root, where poses/ and runs/ live
+HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+OUT = os.path.join(HERE, "runs")
+os.makedirs(OUT, exist_ok=True)
+LOGPATH = os.path.join(OUT, "telemetry-%s.jsonl" % time.strftime("%Y%m%d-%H%M%S"))
+
+lock = threading.Lock()
+act = Actuators()       # the only writer to the robot's actuators
+sen = Sensors()         # every reading, and how old it is
+buf = deque(maxlen=4800)
+marks = []
+devices = {}
+jpeg = {"bytes": None, "t": 0.0}
+DRIVE_ACCEL = 100000.0  # no ramp: the wheel speed is whatever you asked for, now
+drive = {"l": 0, "r": 0, "t": 0.0, "applied": (0, 0), "v": (0.0, 0.0)}
+jog = {}            # joint id -> dict(target, ts, v, sent)
+goal = {}           # joint id -> [target angle, timestamp] for /neutral
+spin = {"m": None, "s": 0, "until": 0.0}   # one-motor test pulse
+clamp = {"cmd": None, "status": None}      # "close" or "open", applied by the poller
+tts = {"text": None, "voice": 0}            # typed speech, spoken by the poller
+ttsq = {"items": [], "busy": False, "started": 0.0, "dur": 0.0, "next_id": 1}
+listen = {"req": 0, "done": 0, "text": None, "t": 0.0, "on": False}   # ASR only, muted by default
+_volume = {"v": None}
+cam_state = {"s": None}
+stop_event = threading.Event()
+sdk = {"bot": None}          # shared handle so HTTP can push a command immediately
+fastlast = {}                 # (joint, speed) -> monotonic time, to drop duplicate pushes
+held = {}                     # joint -> (speed, since): a latch, not a heartbeat
+HOLD_MAX = 10.0               # a latch never outlives ten seconds without release
+prof = {}                     # block -> milliseconds, printed every 40 ticks
+batt = {"v": None, "chg": False, "t": 0.0}   # polled every 2 s
+lift = {"cmd": None}                        # requested motor angle delta for the shell
+flex = {"targets": None, "tid": 0, "t0": 0.0, "last": {}}   # smooth arm interpolation between poses
+hold_req = {"on": False}                     # lock the joints so they stop sagging
+nudge = {}                                   # joint id -> target angle for fine trim
+watch = {}                                   # joint/motor id -> (commanded_at, angle_at_command)
+manual = {}          # joint -> time until which we keep our hands off it
+last_cmd = {}        # joint -> when we last sent it a speed
+stops = {}           # joint -> list of (angle, direction) where it has stalled before
+tiltroll = {"to": None, "t0": 0.0}   # tilt commanded in degrees of ROLL, not arm angle
+deadzone = {}                         # lever angle where real tilt starts
+grab = {"targets": None, "t0": 0.0, "T": 2.0, "joints": tuple(C.LIFT_JOINTS)}   # arm only: no wrist, no tilt   # synchronised move
+CALIB_FILE = os.path.join(HERE, "poses", "calib.json")
+try:
+    with open(CALIB_FILE) as _cf:
+        _blob = json.load(_cf)
+        offsets = {str(k): float(v) for k, v in _blob.get("offsets", {}).items()}
+except Exception:
+    _blob = {}
+    offsets = {}
+for _j in ("61", "62", "63", "64"):
+    offsets.setdefault(_j, 0.0)
+liftp = {"p": 0.0, "ts": 0.0}                # progress used by /arm
+pose_cache = {"mtime": 0.0, "data": None}
+
+
+def load_flex_poses():
+    """Cached: the file is tiny but opening it every tick is not free."""
+    path = os.path.join(HERE, "poses", "flex.json")
+    try:
+        m = os.path.getmtime(path)
+        if pose_cache["data"] is None or m != pose_cache["mtime"]:
+            with open(path) as fh:
+                pose_cache["data"] = json.load(fh)
+            pose_cache["mtime"] = m
+        return pose_cache["data"]
+    except Exception:
+        return None
+roll_guard = {"last": 0.0, "max": None}      # previous roll, and the captured ceiling
+try:
+    with open(os.path.join(HERE, "poses", "tilt.json")) as _tf:
+        roll_guard["max"] = float(json.load(_tf)["roll"])
+except Exception:
+    roll_guard["max"] = None
+announced = set()   # battery thresholds already spoken this charge cycle
+charge_cycle = {"state": None}
+
+BATT_LINES = {
+    30:  "Battery at thirty percent.",
+    80:  "Battery at eighty percent.",
+    100: "Battery full. You can unplug me.",
+}
+LOW_LINE = "Battery low, thirty percent. Charge me soon."
+
+# Arm motion shaping. A servo that is idle ramps up instead of snapping to full
+# speed; a joint already moving fast ignores a sudden reversal that arrives
+# inside GRACE, because that is usually a late packet rather than a real command.
+JOG_ACCEL = 900.0   # default; overridden at runtime by /tune
+TUNE = {"jog_accel": 900.0, "flex_gain": 3.0, "flex_cap": 60.0, "cam_every": 6}   # live knobs
+JOG_KICK = C.JOG_KICK
+JOG_MAX = 60
+JOG_FAST = 20       # above this the joint counts as already moving
+GRACE = 0.12        # seconds, measured from the last real change
+t0 = time.time()
+
+
+def now():
+    return round(time.time() - t0, 3)
+
+
+def drive_group(side):
+    """Only motors that are actually on the bus; a missing one must not block the rest."""
+    want = DRIVE_MOTORS[side]
+    present = set(devices.get("motor", ()))
+    return [m for m in want if m in present] or []
+
+
+def discover(bot):
+    found = {"servo": set(), "motor": set(), "distance": set()}
+    try:
+        for d in bot.get_peripheral_devices_list() or []:
+            t = (d.get("type") or "").lower()
+            try:
+                i = int(d.get("deviceId"))
+            except (TypeError, ValueError):
+                continue
+            if t == "servo":
+                found["servo"].add(i)
+            elif t == "motor":
+                found["motor"].add(i)
+            elif t in ("infrared", "tof", "distance"):
+                found["distance"].add(i)
+    except Exception:
+        pass
+    return found
+
+
