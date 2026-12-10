@@ -10,7 +10,10 @@ export function attachKeys(getJoints) {
   const timers = {}
   /* Speed per joint, not one number for all. The arm joints are loaded and sit
      on servos that ignore anything under ~10; 20 was too polite to be twitchy. */
-  const SPEED = { base: 25, bicep: 50, forearm: 45, wrist: 20 }   // wrist moves little and holds the vice
+  /* Arm joints get a burst speed, not a slow one: below ~40 they do not
+     overcome their own weight at all. The server pulses the burst at a duty
+     cycle, so the motion is slow while each burst is strong enough to move. */
+  const SPEED = { base: 25, bicep: 45, forearm: 45, wrist: 20 }
   const HOLD = {
     a: ['base', -1], d: ['base', 1],
     q: ['bicep', 1], e: ['bicep', -1],

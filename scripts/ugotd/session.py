@@ -27,6 +27,7 @@ from .state import roll_guard, announced, charge_cycle, load_flex_poses, discove
 from .state import now, BATT_LINES, LOW_LINE, log, sfx, SOUNDS, NOTES
 from .state import robot_audio, ROBOT_AUDIO_DIR, _apb, tstep, hold_at, reads, sdk
 from .state import last_sensor_read
+ARM_JOINTS = (62, 63)
 
 
 def _poller_session():
@@ -947,6 +948,10 @@ def writer():
                 dl, dr, dt = drive["l"], drive["r"], drive["t"]
             driving = now_w - dt <= DEADMAN and (dl or dr)
             if not driving:
+                # Continuous, no duty cycle: measured, a servo that needs ~45 to
+                # overcome its own weight cannot restart from a 130 ms burst, so
+                # pulsing it produced no movement at all. Slow is not available
+                # here; the joint either gets enough to move or it sits still.
                 for j, v in wants:
                     act.servo(int(j), int(v))
             if now_w - dt <= DEADMAN and (dl or dr):
