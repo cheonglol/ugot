@@ -6,14 +6,13 @@
  * with nobody pressing anything. That failure looked exactly like "it keeps
  * firing something".
  */
-export function attachKeys(getJoints) {
+export function attachKeys(getJoints, getSpeeds) {
   const timers = {}
   /* Speed per joint, not one number for all. The arm joints are loaded and sit
      on servos that ignore anything under ~10; 20 was too polite to be twitchy. */
-  /* Arm joints get a burst speed, not a slow one: below ~40 they do not
-     overcome their own weight at all. The server pulses the burst at a duty
-     cycle, so the motion is slow while each burst is strong enough to move. */
-  const SPEED = { base: 25, bicep: 45, forearm: 45, wrist: 20 }
+  /* Base speeds; the server multiplies them by the sensitivity modifier and
+     hands the result back in /config, so the page and the keys agree. */
+  const FALLBACK = { base: 25, bicep: 45, forearm: 45, wrist: 20 }
   const HOLD = {
     a: ['base', -1], d: ['base', 1],
     q: ['bicep', 1], e: ['bicep', -1],
@@ -46,7 +45,8 @@ export function attachKeys(getJoints) {
     const j = getJoints()?.[spec[0]]
     if (!j) return
     if (timers[name]) return            // key repeat must not restart the latch
-    const s = (SPEED[spec[0]] || 25) * spec[1]
+    const speeds = (getSpeeds && getSpeeds()) || FALLBACK
+    const s = (speeds[spec[0]] || FALLBACK[spec[0]] || 25) * spec[1]
     send(j, s)
     timers[name] = setInterval(() => {
       if (!document.hasFocus()) { stopAll(); return }

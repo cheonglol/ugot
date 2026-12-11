@@ -212,7 +212,12 @@ LOW_LINE = "Battery low, thirty percent. Charge me soon."
 # speed; a joint already moving fast ignores a sudden reversal that arrives
 # inside GRACE, because that is usually a late packet rather than a real command.
 JOG_ACCEL = 900.0   # default; overridden at runtime by /tune
-TUNE = {"jog_accel": 900.0, "flex_gain": 3.0, "flex_cap": 60.0, "cam_every": 6}   # live knobs
+# Live knobs. speed_scale is the sensitivity modifier: it multiplies the base
+# speed of every joint, so the page, the keys and the tools share one number.
+TUNE = {"jog_accel": 900.0, "flex_gain": 3.0, "flex_cap": 60.0, "cam_every": 6,
+        "speed_scale": 1.0}
+
+BASE_SPEED = {"base": 25, "bicep": 45, "forearm": 45, "wrist": 20, "tilt": 20}
 JOG_KICK = C.JOG_KICK
 JOG_MAX = 60
 JOG_FAST = 20       # above this the joint counts as already moving

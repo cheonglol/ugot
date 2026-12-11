@@ -19,7 +19,7 @@ from .state import drive, jog, goal, spin, clamp, tts, ttsq, listen, held
 from .state import batt, lift, flex, hold_req, nudge, stops, tiltroll, deadzone, dzcal, level
 from .state import grab, offsets, liftp, pose_cache, roll_guard, fastlast, TUNE
 from .state import load_flex_poses, drive_group, now, CALIB_FILE, DRIVE_INVERT, clear_motion
-from .state import devices_error, hits, logs, log, sfx, SOUNDS, NOTES, ADDR
+from .state import devices_error, hits, logs, log, sfx, SOUNDS, NOTES, ADDR, BASE_SPEED
 from .state import robot_audio, ROBOT_AUDIO_DIR, tstep, kick_at
 
 
@@ -305,6 +305,9 @@ class H(BaseHTTPRequestHandler):
                     "tilt": [C.J_TILT_L, C.J_TILT_R],
                     "servo_min": C.SERVO_MIN, "servo_max": C.SERVO_MAX,
                     "tilt_travel": getattr(C, "TILT_TRAVEL", 52),
+                    "speeds": {r: max(10, min(100, int(round(v * TUNE["speed_scale"]))))
+                               for r, v in BASE_SPEED.items()},
+                    "speed_scale": TUNE["speed_scale"],
                     "offsets": dict(offsets),
                     "deadzone": dict(deadzone),
                     "threshold": roll_guard.get("max"),
@@ -367,10 +370,13 @@ class H(BaseHTTPRequestHandler):
         elif u.path == "/tune":
             changed = {}
             with lock:
-                for k in ("jog_accel", "flex_gain", "flex_cap", "cam_every"):
+                for k in ("jog_accel", "flex_gain", "flex_cap", "cam_every", "speed_scale"):
                     if k in q:
                         try:
-                            TUNE[k] = float(q[k][0])
+                            val = float(q[k][0])
+                            if k == "speed_scale":
+                                val = max(0.3, min(2.0, val))
+                            TUNE[k] = val
                             changed[k] = TUNE[k]
                         except ValueError:
                             pass
