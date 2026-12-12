@@ -72,7 +72,7 @@ once and then not play it — measured, do not rely on it.
 The file server ships with a default credential, and it is weak. It was found by
 trying the vendor name as both username and password, not from any documentation.
 
-**The value: `ubt` / `ubt`.** Both fields are the vendor abbreviation, lower case.
+**The value: `ubt:ubt`** (`user:password`). Both fields are the vendor abbreviation, lower case.
 Factory default, per firmware rather than per unit, so another UGOT on a fresh
 config takes the same login. It is in this tracked file because the repo is
 private and the value is a guessable default, not a secret worth protecting — the
