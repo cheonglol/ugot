@@ -86,8 +86,7 @@ Two consequences worth acting on:
 - Anyone on the same network can read `/userdata` — configuration, firmware,
   recovery images — because reads need no login at all.
 - Anyone on the network can also *write* if they guess the default, which is not
-  hard. Change the login on the robot, then record the new value in
-  `machine.toml`.
+  hard. Change the login on the robot, then update `docs/ftserver.local.md`.
 
 ## Why this matters for this project
 
