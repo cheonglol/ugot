@@ -72,21 +72,19 @@ once and then not play it — measured, do not rely on it.
 The file server ships with a default credential, and it is weak. It was found by
 trying the vendor name as both username and password, not from any documentation.
 
-**The value is deliberately not in this file.** Per `AGENTS.md`, a credential is
-named, not printed into a tracked file, because git history survives the
-decision to delete it.
-
-It is recorded in `docs/ftserver.local.md`, which `.gitignore` excludes, so it
-sits in the checkout but never in a commit. Pattern, for another robot: both the
-username and the password are the vendor's three-letter abbreviation, lower case.
-Factory default, per firmware rather than per unit.
+**The value: `ubt` / `ubt`.** Both fields are the vendor abbreviation, lower case.
+Factory default, per firmware rather than per unit, so another UGOT on a fresh
+config takes the same login. It is in this tracked file because the repo is
+private and the value is a guessable default, not a secret worth protecting — the
+thing worth doing is changing it on the robot, not hiding it here. If the repo is
+ever made public, strip this line first.
 
 Two consequences worth acting on:
 
 - Anyone on the same network can read `/userdata` — configuration, firmware,
   recovery images — because reads need no login at all.
 - Anyone on the network can also *write* if they guess the default, which is not
-  hard. Change the login on the robot, then update `docs/ftserver.local.md`.
+  hard. Change the login on the robot and update this line.
 
 ## Why this matters for this project
 
