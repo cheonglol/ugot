@@ -5,3 +5,6 @@ snapshots/
 runs/
 src/web/node_modules/
 src/web/dist/
+
+# local notes: may hold device credentials, never commit
+docs/*.local.md
