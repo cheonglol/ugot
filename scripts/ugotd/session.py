@@ -444,38 +444,50 @@ def _poller_session():
                 except Exception as e:
                     log("tone failed: %s" % str(e)[:60])
 
-            # Tilt step: pulse, wait, read the gyro, repeat up to three times.
-            # Roll is the only proof the arms moved; it checks the pulse rather
-            # than driving it, so it cannot oscillate the way the old loop did.
+            # Tilt hold. A roll set point moved by [ and ]; the loop keeps the
+            # gyro on it by pulsing the fore-wheel arms whenever it drifts off,
+            # so sag is corrected without another keypress. It stops pulsing
+            # when the body is there and re-checks four times a second.
             with lock:
                 ts = dict(tstep)
-            if ts["sp"]:
-                now_ts = time.time()
-                if now_ts < ts["until"]:
-                    if not ts.get("unlocked"):
-                        act.unlock(ts["sp"].keys())
+            with lock:
+                _th_moving = ((time.time() - drive["t"] <= DEADMAN and (drive["l"] or drive["r"]))
+                              or bool(held) or bool(nudge)
+                              or any(d.get("target") for d in jog.values()))
+            if ts["target"] is not None and not _th_moving:
+                now_th = time.time()
+                roll_now = rec.get("roll")
+                if roll_now is not None and sen.fresh("roll"):
+                    err = ts["target"] - roll_now
+                    if now_th < ts["until"]:
+                        if not ts.get("unlocked"):
+                            act.unlock(TILT_JOINTS)
+                            with lock:
+                                tstep["unlocked"] = True
+                        for j, s in ts["sp"].items():
+                            act.servo(int(j), int(s))
+                    elif abs(err) <= 0.5:
                         with lock:
-                            tstep["unlocked"] = True
-                    for j, s in ts["sp"].items():
-                        act.servo(int(j), int(s))
-                elif ts["check_at"] == 0.0:
-                    with lock:
-                        tstep["check_at"] = now_ts + 0.35
-                elif now_ts >= ts["check_at"]:
-                    roll_now = rec.get("roll")
-                    moved = 0.0
-                    if roll_now is not None and ts["roll0"] is not None:
-                        moved = (roll_now - ts["roll0"]) * ts["dir"]
-                    if moved >= 1.2 or ts["tries"] >= 2:
-                        with lock:
-                            tstep.update(sp={}, check_at=0.0, tries=0, roll0=None)
-                        if moved < 0.3:
-                            log("tilt: no roll change after %d pulses, arms not lifting" % (ts["tries"] + 1))
-                    else:
-                        with lock:
-                            tstep.update(tries=ts["tries"] + 1, until=now_ts + 0.25,
-                                         unlocked=False, check_at=0.0)
-                        log("tilt: roll only moved %.1f, pulse again" % moved)
+                            tstep.update(sp={}, check_at=now_th + 0.25)
+                    elif now_th >= ts["check_at"]:
+                        # pulse toward the set point: raising is 21 down, 51 up
+                        arm21 = rec.get("s21")
+                        raising = err > 0
+                        # the guards the hold loop lost: never raise a tilted body
+                        # (that is how it flipped before) and never push a joint
+                        # that is already at its travel
+                        blocked_up = raising and roll_now > 18.0
+                        blocked_arm = arm21 is not None and (
+                            (raising and arm21 <= -45.0) or (not raising and arm21 >= 45.0))
+                        if blocked_up or blocked_arm:
+                            with lock:
+                                tstep.update(sp={}, check_at=now_th + 0.5)
+                        else:
+                            sp_t = max(10, min(100, int(round(TUNE["speed_tilt"]))))
+                            sp = {21: -sp_t, 51: sp_t} if raising else {21: sp_t, 51: -sp_t}
+                            with lock:
+                                tstep.update(until=now_th + 0.25, sp=sp,
+                                             unlocked=False, check_at=now_th + 0.6)
 
             # what the robot actually holds in its audio folder, every 10 s
             if _apb is not None and time.time() - robot_audio["t"] > 10.0:

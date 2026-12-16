@@ -108,10 +108,16 @@ cam_read_at = {"t": 0.0}       # when the camera frame was last taken
 # measured plant is nonlinear (nothing happens through the slack, then it tips
 # hard) and the arm coasts after the command, so chasing a roll or angle target
 # overshot every time. A fixed pulse is predictable and cannot run away.
-# tilt step: pulse, wait, read the gyro, repeat up to three times. Roll is the
-# check that the arms actually lifted - not the controller that drives them.
-tstep = {"until": 0.0, "sp": {}, "tilt_limit": 45, "unlocked": False,
-         "roll0": None, "dir": 0, "tries": 0, "check_at": 0.0}
+# Tilt hold: a roll set point the machine keeps on its own. [ and ] move the set
+# point; the loop pulses the fore-wheel arms whenever the gyro drifts off it, so
+# sag is corrected without another press. Remembered across restarts.
+TILT_TARGET_FILE = os.path.join(HERE, "poses", "tilt_target.json")
+try:
+    with open(TILT_TARGET_FILE) as _tf2:
+        _tt = float(json.load(_tf2)["roll"])
+except Exception:
+    _tt = None
+tstep = {"target": _tt, "until": 0.0, "sp": {}, "unlocked": False, "check_at": 0.0}
 try:
     from ugot.grpc_pb import audio_pb2 as _apb
 except Exception:
