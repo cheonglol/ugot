@@ -28,6 +28,7 @@ from .state import now, BATT_LINES, LOW_LINE, log, sfx, SOUNDS, NOTES
 from .state import robot_audio, ROBOT_AUDIO_DIR, _apb, tstep, hold_at, reads, sdk
 from .state import last_sensor_read, kick_at, cam_read_at
 ARM_JOINTS = (62, 63)
+TILT_JOINTS = (21, 51)
 
 
 def _poller_session():
@@ -104,7 +105,12 @@ def _poller_session():
                     continue
                 if now_h - hold_at.get(int(j), 0.0) > 0.5:
                     hold_at[int(j)] = now_h
-                    act.servo(int(j), 0)
+                    if int(j) in TILT_JOINTS:
+                        # the fore-wheel arms carry the chassis: speed 0 lets it
+                        # sag straight back down, so they are LOCKED instead
+                        act.lock_servos([int(j)])
+                    else:
+                        act.servo(int(j), 0)
 
             # A held joint states its speed every tick. The bus expires the
             # intent when the ticks stop, so a lost release cannot run away.
