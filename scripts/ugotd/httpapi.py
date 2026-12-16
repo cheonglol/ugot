@@ -615,7 +615,9 @@ class H(BaseHTTPRequestHandler):
                 self._send(409, json.dumps({"error": "chassis is not level, right it first",
                                             "roll": roll_now}).encode())
                 return
-            sp = {21: -20, 51: 20} if raise_up else {21: 20, 51: -20}
+            # 20 was too weak to move these arms: measured 1 deg in 250 ms at 20,
+            # 0 at 40, 4 at 60. The chassis needs them strong enough to lift it.
+            sp = {21: -60, 51: 60} if raise_up else {21: 60, 51: -60}
             with lock:
                 tstep.update(until=time.time() + 0.25, sp=sp)
                 tiltroll["to"] = None
