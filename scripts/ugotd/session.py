@@ -466,9 +466,12 @@ def _poller_session():
                                 tstep["unlocked"] = True
                         for j, s in ts["sp"].items():
                             act.servo(int(j), int(s))
-                    elif abs(err) <= 0.5:
+                    elif abs(err) <= 1.5:
+                        # deadband wider than one pulse's effect: 0.5 was smaller
+                        # than the 3-6 deg one pulse moves, so the loop overshot
+                        # and reversed - the roll hunted 11 deg and pitch 18 deg
                         with lock:
-                            tstep.update(sp={}, check_at=now_th + 0.25)
+                            tstep.update(sp={}, check_at=now_th + 0.4)
                     elif now_th >= ts["check_at"]:
                         # pulse toward the set point: raising is 21 down, 51 up
                         arm21 = rec.get("s21")
@@ -485,9 +488,12 @@ def _poller_session():
                         else:
                             sp_t = max(10, min(100, int(round(TUNE["speed_tilt"]))))
                             sp = {21: -sp_t, 51: sp_t} if raising else {21: sp_t, 51: -sp_t}
+                            # pulse length scales with the error: a big miss gets
+                            # the full 250 ms, a small one a short nudge
+                            pulse = max(0.08, min(0.25, 0.05 + abs(err) * 0.03))
                             with lock:
-                                tstep.update(until=now_th + 0.25, sp=sp,
-                                             unlocked=False, check_at=now_th + 0.6)
+                                tstep.update(until=now_th + pulse, sp=sp,
+                                             unlocked=False, check_at=now_th + pulse + 0.45)
 
             # what the robot actually holds in its audio folder, every 10 s
             if _apb is not None and time.time() - robot_audio["t"] > 10.0:
