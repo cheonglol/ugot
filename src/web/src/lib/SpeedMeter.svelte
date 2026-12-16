@@ -1,6 +1,6 @@
 <script>
-  /* One slider per key pair: the strength that pair sends. Same control as the
-     volume and speed sliders. The number on the right is the live commanded
+  /* One slider per key pair: the SPEED that pair sends (turn_servo_speed units).
+     There is no torque control in the SDK wrapper - this is not strength. The number on the right is the live commanded
      value while the key is held, otherwise the strength the slider is set to. */
   import { cfg, data, loadConfig, post } from '../store.js'
 
@@ -38,7 +38,7 @@
       <input type="range" min="10" max="100" step="5" value={speed}
         on:input={(e) => setSpeed(r.role, +e.currentTarget.value)}
         style="flex:1;min-width:80px"
-        title="{r.label}: {speed}">
+        title="{r.label}: speed {speed}">
       <span class="mval" class:live={v !== 0}>{v !== 0 ? v : speed}</span>
     </div>
   {/each}

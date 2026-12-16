@@ -96,7 +96,7 @@
         style="flex:0 1 150px">
       <span class="k">{Math.round($cfg?.cycle_hz ?? 50)} Hz</span>
     </div>
-    <div class="ptitle">strength per key</div>
+    <div class="ptitle">speed per key</div>
     <SpeedMeter />
     <Soundboard />
   </div>
