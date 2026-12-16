@@ -306,6 +306,7 @@ class H(BaseHTTPRequestHandler):
                     "servo_min": C.SERVO_MIN, "servo_max": C.SERVO_MAX,
                     "tilt_travel": getattr(C, "TILT_TRAVEL", 52),
                     "speeds": {r: int(round(TUNE["speed_" + r])) for r in BASE_SPEED},
+                    "cycle_hz": TUNE["cycle_hz"],
                     "offsets": dict(offsets),
                     "deadzone": dict(deadzone),
                     "threshold": roll_guard.get("max"),
@@ -372,12 +373,14 @@ class H(BaseHTTPRequestHandler):
             with lock:
                 for k in ("jog_accel", "flex_gain", "flex_cap", "cam_every",
                           "speed_base", "speed_bicep", "speed_forearm",
-                          "speed_wrist", "speed_tilt"):
+                          "speed_wrist", "speed_tilt", "cycle_hz"):
                     if k in q:
                         try:
                             val = float(q[k][0])
                             if k.startswith("speed_"):
                                 val = max(10.0, min(100.0, val))
+                            if k == "cycle_hz":
+                                val = max(5.0, min(100.0, val))
                             TUNE[k] = val
                             changed[k] = TUNE[k]
                         except ValueError:

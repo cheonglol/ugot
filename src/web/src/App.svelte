@@ -89,6 +89,13 @@
         <div class="logline k">nothing yet</div>
       {/each}
     </div>
+    <div class="row">
+      <span class="k">cycle</span>
+      <input type="range" min="5" max="100" step="5" value={Math.round($cfg?.cycle_hz ?? 50)}
+        on:change={(e) => post('/tune?cycle_hz=' + e.currentTarget.value).then(loadConfig)}
+        style="flex:0 1 150px">
+      <span class="k">{Math.round($cfg?.cycle_hz ?? 50)} Hz</span>
+    </div>
     <div class="ptitle">strength per key</div>
     <SpeedMeter />
     <Soundboard />

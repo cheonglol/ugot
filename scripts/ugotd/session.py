@@ -26,7 +26,7 @@ from .state import stops, tiltroll, deadzone, dzcal, level, grab, offsets, liftp
 from .state import roll_guard, announced, charge_cycle, load_flex_poses, discover, drive_group
 from .state import now, BATT_LINES, LOW_LINE, log, sfx, SOUNDS, NOTES
 from .state import robot_audio, ROBOT_AUDIO_DIR, _apb, tstep, hold_at, reads, sdk
-from .state import last_sensor_read, kick_at, cam_read_at
+from .state import last_sensor_read, kick_at, cam_read_at, TUNE
 ARM_JOINTS = (62, 63)
 TILT_JOINTS = (21, 51)
 
@@ -984,10 +984,13 @@ def writer():
                     act.motor(m, int(dr * DRIVE_INVERT["r"]))
             bot = sdk["bot"]
             if bot is not None:
+                hz = max(5.0, min(100.0, float(TUNE.get("cycle_hz", 50.0))))
+                act.resend_s = 1.0 / hz
                 act.flush(bot)
         except Exception:
             pass
-        time.sleep(0.01)      # 100 Hz: writes are batched now, so this is cheap
+        # wake often enough to honour the lowest cycle setting
+        time.sleep(min(0.01, 0.25 / max(5.0, float(TUNE.get("cycle_hz", 50.0)))))
 
 
 def poller():

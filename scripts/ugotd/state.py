@@ -220,7 +220,8 @@ BASE_SPEED = {"base": 25, "bicep": 45, "forearm": 45, "wrist": 20, "tilt": 60}
 # five sliders are clearer than one that moves everything at once.
 TUNE = {"jog_accel": 900.0, "flex_gain": 3.0, "flex_cap": 60.0, "cam_every": 6,
         "speed_base": 25.0, "speed_bicep": 45.0, "speed_forearm": 45.0,
-        "speed_wrist": 20.0, "speed_tilt": 60.0}
+        "speed_wrist": 20.0, "speed_tilt": 60.0,
+        "cycle_hz": 50.0}   # how often a held speed is re-sent to the robot
 JOG_KICK = C.JOG_KICK
 JOG_MAX = 60
 JOG_FAST = 20       # above this the joint counts as already moving

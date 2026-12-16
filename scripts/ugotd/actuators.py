@@ -38,6 +38,7 @@ class Actuators:
         self._locks = []     # joints to hold with the servo lock on
         self._sent_at = {}   # (kind, dev) -> when the last write landed
         self.errors = 0      # writes that raised since the last clean flush
+        self.resend_s = RESEND_S   # set from TUNE["cycle_hz"]
         self.last_error = None
         self.limits = {}     # joint -> (min, max) travel, from config
         self.position = None  # callable(joint) -> last known angle, or None
@@ -102,7 +103,7 @@ class Actuators:
             todo = []
             for key, (speed, _exp) in self._want.items():
                 prev = self._sent.get(key)
-                if prev and prev[0] == speed and now - prev[1] < RESEND_S:
+                if prev and prev[0] == speed and now - prev[1] < self.resend_s:
                     continue
                 todo.append((key, speed))
             stale = [k for k in self._sent if k not in self._want]
