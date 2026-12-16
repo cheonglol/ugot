@@ -84,7 +84,8 @@ export function attachKeys(getJoints, getSpeeds) {
     // controller drives the fore-wheel arms slowly to get there and stops.
     else if (k === '[') fetch('/tiltstep?d=6').catch(() => {})
     else if (k === ']') fetch('/tiltstep?d=-6').catch(() => {})
-    else if (k === ' ') { e.preventDefault(); fetch('/clamp?state=close').catch(() => {}) }
+    else if (k === ' ' || k === '+' || k === '=') { e.preventDefault(); fetch('/clamp?state=close').catch(() => {}) }
+    else if (k === '-' || k === '_') { e.preventDefault(); fetch('/clamp?state=open').catch(() => {}) }
     else if (k === 'n') fetch('/neutral').catch(() => {})
   }
 

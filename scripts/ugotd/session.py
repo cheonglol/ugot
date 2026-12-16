@@ -448,9 +448,16 @@ def _poller_session():
             with lock:
                 ts = dict(tstep)
             if ts["sp"] and time.time() < ts["until"]:
+                if not ts.get("unlocked"):
+                    act.unlock(ts["sp"].keys())   # the hold locks them at rest
+                    with lock:
+                        tstep["unlocked"] = True
                 roll_now = rec.get("roll")
-                if roll_now is not None and abs(roll_now) > 20.0:
-                    with lock:                 # the arms are rolling the chassis
+                raising = int(ts["sp"].get(21, 0)) < 0
+                # only a raising pulse can roll the chassis over; a lowering one is
+                # the way back and must run at any roll
+                if raising and roll_now is not None and abs(roll_now) > 20.0:
+                    with lock:
                         tstep.update(until=0.0, sp={})
                     log("tilt pulse aborted, roll %.0f" % roll_now)
                 else:

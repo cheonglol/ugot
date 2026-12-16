@@ -36,6 +36,7 @@ class Actuators:
         self._want = {}      # (kind, dev) -> [speed, expires]
         self._sent = {}      # (kind, dev) -> [speed, sent_at]
         self._locks = []     # joints to hold with the servo lock on
+        self._unlock = []    # joints to release from lock before writing a speed
         self._sent_at = {}   # (kind, dev) -> when the last write landed
         self.errors = 0      # writes that raised since the last clean flush
         self.resend_s = RESEND_S   # set from TUNE["cycle_hz"]
@@ -89,6 +90,11 @@ class Actuators:
         with self._lk:
             self._locks.extend(int(j) for j in joints)
 
+    def unlock(self, joints):
+        """A locked servo ignores speed commands: unlock before driving it."""
+        with self._lk:
+            self._unlock.extend(int(j) for j in joints)
+
     def clear(self):
         with self._lk:
             self._want.clear()
@@ -111,6 +117,13 @@ class Actuators:
                 self._sent.pop(key, None)
             stopping = [k for k in stale if k in self._sent]
             locks, self._locks = self._locks, []
+            unlocks, self._unlock = self._unlock, []
+
+        for j in unlocks:
+            try:
+                bot.stop_servo(j, lock=False)
+            except Exception:
+                pass
 
         written = 0
         # One call per (kind, speed) group. The SDK takes a list, and a call costs

@@ -108,7 +108,7 @@ cam_read_at = {"t": 0.0}       # when the camera frame was last taken
 # measured plant is nonlinear (nothing happens through the slack, then it tips
 # hard) and the arm coasts after the command, so chasing a roll or angle target
 # overshot every time. A fixed pulse is predictable and cannot run away.
-tstep = {"until": 0.0, "sp": {}, "tilt_limit": 45}
+tstep = {"until": 0.0, "sp": {}, "tilt_limit": 45, "unlocked": False}
 try:
     from ugot.grpc_pb import audio_pb2 as _apb
 except Exception:
