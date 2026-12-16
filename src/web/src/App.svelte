@@ -6,6 +6,7 @@
   import Nudges from './lib/Nudges.svelte'
   import Calib from './lib/Calib.svelte'
   import Soundboard from './lib/Soundboard.svelte'
+  import SpeedMeter from './lib/SpeedMeter.svelte'
   import { attachKeys } from './lib/keys.js'
 
   let say = '', heard = 'mic muted'
@@ -106,6 +107,8 @@
         <div class="logline k">nothing yet</div>
       {/each}
     </div>
+    <div class="ptitle">strength per key</div>
+    <SpeedMeter />
     <Soundboard />
   </div>
 

@@ -217,7 +217,7 @@ JOG_ACCEL = 900.0   # default; overridden at runtime by /tune
 TUNE = {"jog_accel": 900.0, "flex_gain": 3.0, "flex_cap": 60.0, "cam_every": 6,
         "speed_scale": 1.0}
 
-BASE_SPEED = {"base": 25, "bicep": 45, "forearm": 45, "wrist": 20, "tilt": 20}
+BASE_SPEED = {"base": 25, "bicep": 45, "forearm": 45, "wrist": 20, "tilt": 60}
 JOG_KICK = C.JOG_KICK
 JOG_MAX = 60
 JOG_FAST = 20       # above this the joint counts as already moving

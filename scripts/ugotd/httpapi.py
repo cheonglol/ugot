@@ -344,10 +344,12 @@ class H(BaseHTTPRequestHandler):
             self._send(200, json.dumps({"to": name, "secs": T, "targets": tgt}).encode())
         elif u.path == "/armjog":
             stop = (q.get("stop") or ["0"])[0] == "1"
+            # the lift follows the same strength slider as the single joints
+            base = BASE_SPEED["bicep"] * TUNE["speed_scale"]
             try:
-                s = max(10.0, min(20.0, float(q.get("s", ["16"])[0])))
+                s = max(10.0, min(60.0, float(q.get("s", [str(base)])[0])))
             except ValueError:
-                s = 16.0
+                s = base
             sign = 1.0 if (q.get("dir") or ["extend"])[0] == "extend" else -1.0
             # Measured pairing on this arm: bicep positive raises the arm and the
             # forearm has to give in the opposite direction. The signs used to be
@@ -617,7 +619,8 @@ class H(BaseHTTPRequestHandler):
                 return
             # 20 was too weak to move these arms: measured 1 deg in 250 ms at 20,
             # 0 at 40, 4 at 60. The chassis needs them strong enough to lift it.
-            sp = {21: -60, 51: 60} if raise_up else {21: 60, 51: -60}
+            tilt_sp = max(10, min(100, int(round(BASE_SPEED["tilt"] * TUNE["speed_scale"]))))
+            sp = {21: -tilt_sp, 51: tilt_sp} if raise_up else {21: tilt_sp, 51: -tilt_sp}
             with lock:
                 tstep.update(until=time.time() + 0.25, sp=sp)
                 tiltroll["to"] = None
