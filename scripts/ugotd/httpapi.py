@@ -630,7 +630,10 @@ class H(BaseHTTPRequestHandler):
             tilt_sp = max(10, min(100, int(round(TUNE["speed_tilt"]))))
             sp = {21: -tilt_sp, 51: tilt_sp} if raise_up else {21: tilt_sp, 51: -tilt_sp}
             with lock:
-                tstep.update(until=time.time() + 0.25, sp=sp, unlocked=False)
+                now_t = time.time()
+                tstep.update(until=now_t + 0.25, sp=sp, unlocked=False,
+                             roll0=roll_now, dir=(1 if raise_up else -1),
+                             tries=0, check_at=0.0)
                 tiltroll["to"] = None
                 grab["targets"] = None
                 flex["targets"] = None

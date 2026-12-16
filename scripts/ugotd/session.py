@@ -444,25 +444,38 @@ def _poller_session():
                 except Exception as e:
                     log("tone failed: %s" % str(e)[:60])
 
-            # a single tilt pulse, if one was asked for
+            # Tilt step: pulse, wait, read the gyro, repeat up to three times.
+            # Roll is the only proof the arms moved; it checks the pulse rather
+            # than driving it, so it cannot oscillate the way the old loop did.
             with lock:
                 ts = dict(tstep)
-            if ts["sp"] and time.time() < ts["until"]:
-                if not ts.get("unlocked"):
-                    act.unlock(ts["sp"].keys())   # the hold locks them at rest
-                    with lock:
-                        tstep["unlocked"] = True
-                roll_now = rec.get("roll")
-                raising = int(ts["sp"].get(21, 0)) < 0
-                # only a raising pulse can roll the chassis over; a lowering one is
-                # the way back and must run at any roll
-                if raising and roll_now is not None and abs(roll_now) > 20.0:
-                    with lock:
-                        tstep.update(until=0.0, sp={})
-                    log("tilt pulse aborted, roll %.0f" % roll_now)
-                else:
+            if ts["sp"]:
+                now_ts = time.time()
+                if now_ts < ts["until"]:
+                    if not ts.get("unlocked"):
+                        act.unlock(ts["sp"].keys())
+                        with lock:
+                            tstep["unlocked"] = True
                     for j, s in ts["sp"].items():
                         act.servo(int(j), int(s))
+                elif ts["check_at"] == 0.0:
+                    with lock:
+                        tstep["check_at"] = now_ts + 0.35
+                elif now_ts >= ts["check_at"]:
+                    roll_now = rec.get("roll")
+                    moved = 0.0
+                    if roll_now is not None and ts["roll0"] is not None:
+                        moved = (roll_now - ts["roll0"]) * ts["dir"]
+                    if moved >= 1.2 or ts["tries"] >= 2:
+                        with lock:
+                            tstep.update(sp={}, check_at=0.0, tries=0, roll0=None)
+                        if moved < 0.3:
+                            log("tilt: no roll change after %d pulses, arms not lifting" % (ts["tries"] + 1))
+                    else:
+                        with lock:
+                            tstep.update(tries=ts["tries"] + 1, until=now_ts + 0.25,
+                                         unlocked=False, check_at=0.0)
+                        log("tilt: roll only moved %.1f, pulse again" % moved)
 
             # what the robot actually holds in its audio folder, every 10 s
             if _apb is not None and time.time() - robot_audio["t"] > 10.0:

@@ -108,7 +108,10 @@ cam_read_at = {"t": 0.0}       # when the camera frame was last taken
 # measured plant is nonlinear (nothing happens through the slack, then it tips
 # hard) and the arm coasts after the command, so chasing a roll or angle target
 # overshot every time. A fixed pulse is predictable and cannot run away.
-tstep = {"until": 0.0, "sp": {}, "tilt_limit": 45, "unlocked": False}
+# tilt step: pulse, wait, read the gyro, repeat up to three times. Roll is the
+# check that the arms actually lifted - not the controller that drives them.
+tstep = {"until": 0.0, "sp": {}, "tilt_limit": 45, "unlocked": False,
+         "roll0": None, "dir": 0, "tries": 0, "check_at": 0.0}
 try:
     from ugot.grpc_pb import audio_pb2 as _apb
 except Exception:
