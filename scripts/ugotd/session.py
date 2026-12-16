@@ -177,9 +177,6 @@ def _poller_session():
             # watchdog: it used to be the gyro alone, and the gyro gate was four
             # conditions wide (every 12th tick), so a slow loop tripped the 6 s
             # watchdog and restarted the session in a loop
-            if tick % 4 == 0 and not skip_reads:
-                if sen.read_gyro(rb, rec, t):
-                    last_ok = t
             # A closed-loop move needs angles now; otherwise once a second is
             # enough to draw the page, and it leaves the loop free to command.
             with lock:
@@ -203,6 +200,13 @@ def _poller_session():
             # wheels get a smooth stream instead of a stall per read cycle.
             if not skip_reads:
                 busy_for_reads = busy
+
+            # the tilt controller needs fresh roll: the gyro is read every tick
+            # while a tilt target is set (one cheap call), else every 4th
+            if (tick % 4 == 0 or tstep["target"] is not None) and not skip_reads:
+                if sen.read_gyro(rb, rec, t):
+                    last_ok = t
+
             # A servo-angle read cancels the speed command it is interleaved
             # with (measured: reads every 40 ms moved the joint 0 deg, every
             # 200 ms moved it 67). So read at 5 Hz while moving, 2.5 Hz idle.
@@ -444,10 +448,13 @@ def _poller_session():
                 except Exception as e:
                     log("tone failed: %s" % str(e)[:60])
 
-            # Tilt hold. A roll set point moved by [ and ]; the loop keeps the
-            # gyro on it by pulsing the fore-wheel arms whenever it drifts off,
-            # so sag is corrected without another keypress. It stops pulsing
-            # when the body is there and re-checks four times a second.
+            # Tilt hold: a smoothed PD controller, not a pulse train.
+            #   roll_s  low-passed roll, so gyro noise does not reach the output
+            #   err     target - roll_s, with a deadband
+            #   u       kp*err + kd*d(err)/dt, capped
+            #   slew    the output may change at most 120 units/s, which is what
+            #           stops the overshoot-and-reverse the pulses had
+            # Output > 0 raises the front (21 down, 51 up).
             with lock:
                 ts = dict(tstep)
             with lock:
@@ -455,45 +462,34 @@ def _poller_session():
                               or bool(held) or bool(nudge)
                               or any(d.get("target") for d in jog.values()))
             if ts["target"] is not None and not _th_moving:
-                now_th = time.time()
                 roll_now = rec.get("roll")
                 if roll_now is not None and sen.fresh("roll"):
-                    err = ts["target"] - roll_now
-                    if now_th < ts["until"]:
+                    now_t = time.time()
+                    dt = max(0.02, min(0.5, now_t - (ts["t"] or now_t)))
+                    rs = roll_now if ts["roll_s"] is None else ts["roll_s"] + 0.35 * (roll_now - ts["roll_s"])
+                    err = ts["target"] - rs
+                    de = (err - ts["last_err"]) / dt if ts["t"] else 0.0
+                    u = 3.0 * err + 5.0 * de
+                    u = max(-55.0, min(55.0, u))
+                    du = max(-40.0 * dt, min(40.0 * dt, u - ts["out"]))
+                    out = ts["out"] + du
+                    if abs(err) < 0.8:
+                        out = 0.0
+                    # guards: never raise a tilted body; never push an arm past travel
+                    arm21 = rec.get("s21")
+                    if out > 0 and (rs > 18.0 or (arm21 is not None and arm21 <= -55.0)):
+                        out = 0.0
+                    if out < 0 and arm21 is not None and arm21 >= 55.0:
+                        out = 0.0
+                    with lock:
+                        tstep.update(roll_s=rs, last_err=err, t=now_t, out=out)
+                    if abs(out) >= 6.0:
                         if not ts.get("unlocked"):
                             act.unlock(TILT_JOINTS)
                             with lock:
                                 tstep["unlocked"] = True
-                        for j, s in ts["sp"].items():
-                            act.servo(int(j), int(s))
-                    elif abs(err) <= 1.5:
-                        # deadband wider than one pulse's effect: 0.5 was smaller
-                        # than the 3-6 deg one pulse moves, so the loop overshot
-                        # and reversed - the roll hunted 11 deg and pitch 18 deg
-                        with lock:
-                            tstep.update(sp={}, check_at=now_th + 0.4)
-                    elif now_th >= ts["check_at"]:
-                        # pulse toward the set point: raising is 21 down, 51 up
-                        arm21 = rec.get("s21")
-                        raising = err > 0
-                        # the guards the hold loop lost: never raise a tilted body
-                        # (that is how it flipped before) and never push a joint
-                        # that is already at its travel
-                        blocked_up = raising and roll_now > 18.0
-                        blocked_arm = arm21 is not None and (
-                            (raising and arm21 <= -45.0) or (not raising and arm21 >= 45.0))
-                        if blocked_up or blocked_arm:
-                            with lock:
-                                tstep.update(sp={}, check_at=now_th + 0.5)
-                        else:
-                            sp_t = max(10, min(100, int(round(TUNE["speed_tilt"]))))
-                            sp = {21: -sp_t, 51: sp_t} if raising else {21: sp_t, 51: -sp_t}
-                            # pulse length scales with the error: a big miss gets
-                            # the full 250 ms, a small one a short nudge
-                            pulse = max(0.08, min(0.25, 0.05 + abs(err) * 0.03))
-                            with lock:
-                                tstep.update(until=now_th + pulse, sp=sp,
-                                             unlocked=False, check_at=now_th + pulse + 0.45)
+                        act.servo(21, int(round(-out)))
+                        act.servo(51, int(round(out)))
 
             # what the robot actually holds in its audio folder, every 10 s
             if _apb is not None and time.time() - robot_audio["t"] > 10.0:

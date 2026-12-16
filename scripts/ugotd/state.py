@@ -117,7 +117,11 @@ try:
         _tt = float(json.load(_tf2)["roll"])
 except Exception:
     _tt = None
-tstep = {"target": _tt, "until": 0.0, "sp": {}, "unlocked": False, "check_at": 0.0}
+# Tilt hold as a controller, not a pulse train: a smoothed roll, a PD term, a
+# slew limit on the output and a deadband. Smoothing stops gyro noise from
+# jittering the output; the slew limit stops the overshoot the pulses had.
+tstep = {"target": _tt, "roll_s": None, "last_err": 0.0, "t": 0.0, "out": 0.0,
+         "unlocked": False, "sp": {}, "until": 0.0, "check_at": 0.0}
 try:
     from ugot.grpc_pb import audio_pb2 as _apb
 except Exception:
