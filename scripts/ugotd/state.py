@@ -121,7 +121,8 @@ except Exception:
 # slew limit on the output and a deadband. Smoothing stops gyro noise from
 # jittering the output; the slew limit stops the overshoot the pulses had.
 tstep = {"target": _tt, "roll_s": None, "last_err": 0.0, "t": 0.0, "out": 0.0,
-         "unlocked": False, "sp": {}, "until": 0.0, "check_at": 0.0}
+         "unlocked": False, "sp": {}, "until": 0.0, "check_at": 0.0,
+         "sym0": None}   # s21 + s51 when the hold started: a mirrored pair keeps it constant
 try:
     from ugot.grpc_pb import audio_pb2 as _apb
 except Exception:

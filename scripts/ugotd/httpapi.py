@@ -596,7 +596,7 @@ class H(BaseHTTPRequestHandler):
                         break
                 base = tstep["target"] if tstep["target"] is not None else (roll_now or 0.0)
                 tgt = max(-8.0, min(8.0, base + d))     # a slight tilt, never a flip
-                tstep.update(target=tgt, until=0.0, sp={}, check_at=0.0, unlocked=False)
+                tstep.update(target=tgt, until=0.0, sp={}, check_at=0.0, unlocked=False, sym0=None)
                 tiltroll["to"] = None
                 grab["targets"] = None
                 flex["targets"] = None

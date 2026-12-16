@@ -462,8 +462,24 @@ def _poller_session():
                               or bool(held) or bool(nudge)
                               or any(d.get("target") for d in jog.values()))
             if ts["target"] is not None and not _th_moving:
+                # The pair must move as a mirror: raising lowers 21 and raises 51,
+                # so s21 + s51 stays put. If one arm runs and the other does not,
+                # the sum walks away - that is the single-arm swing that threw the
+                # wheels in the air, and the bot refuses to do it.
+                a21, a51 = rec.get("s21"), rec.get("s51")
+                if a21 is not None and a51 is not None:
+                    sym = a21 + a51
+                    if ts.get("sym0") is None:
+                        with lock:
+                            tstep["sym0"] = sym
+                    elif abs(sym - ts["sym0"]) > 12.0:
+                        log("tilt: arms not moving together (sum %+.0f from %+.0f) - stopped"
+                            % (sym, ts["sym0"]))
+                        with lock:
+                            tstep.update(target=None, sp={}, out=0.0, sym0=None)
+                        ts["target"] = None
                 roll_now = rec.get("roll")
-                if roll_now is not None and sen.fresh("roll"):
+                if roll_now is not None and sen.fresh("roll") and ts["target"] is not None:
                     now_t = time.time()
                     dt = max(0.02, min(0.5, now_t - (ts["t"] or now_t)))
                     rs = roll_now if ts["roll_s"] is None else ts["roll_s"] + 0.35 * (roll_now - ts["roll_s"])
