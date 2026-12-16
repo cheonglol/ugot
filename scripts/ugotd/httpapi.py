@@ -603,6 +603,7 @@ class H(BaseHTTPRequestHandler):
             raise_up = d > 0
             blocked = (raise_up and cur["21"] <= -lim) or (not raise_up and cur["21"] >= lim)
             if blocked:
+                log("tilt refused: arm 21 at %.0f is past the %d deg limit" % (cur["21"], lim))
                 self._send(409, json.dumps({"error": "at the arm limit",
                                             "angle": cur}).encode())
                 return
@@ -616,7 +617,11 @@ class H(BaseHTTPRequestHandler):
                     if row.get("roll") is not None:
                         roll_now = row["roll"]
                         break
-            if roll_now is not None and abs(roll_now) > 20.0:
+            # The guard stops the arms from rolling the chassis over, so it only
+            # applies to raising. Lowering them is the way back, even from a
+            # tilted body, or the tilt locks out with arms past their limit.
+            if raise_up and roll_now is not None and abs(roll_now) > 20.0:
+                log("tilt refused: roll %.0f is past the 20 deg guard" % roll_now)
                 self._send(409, json.dumps({"error": "chassis is not level, right it first",
                                             "roll": roll_now}).encode())
                 return
