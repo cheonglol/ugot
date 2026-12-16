@@ -214,10 +214,13 @@ LOW_LINE = "Battery low, thirty percent. Charge me soon."
 JOG_ACCEL = 900.0   # default; overridden at runtime by /tune
 # Live knobs. speed_scale is the sensitivity modifier: it multiplies the base
 # speed of every joint, so the page, the keys and the tools share one number.
-TUNE = {"jog_accel": 900.0, "flex_gain": 3.0, "flex_cap": 60.0, "cam_every": 6,
-        "speed_scale": 1.0}
-
 BASE_SPEED = {"base": 25, "bicep": 45, "forearm": 45, "wrist": 20, "tilt": 60}
+
+# One strength per key pair, set by a slider on the page. No global multiplier:
+# five sliders are clearer than one that moves everything at once.
+TUNE = {"jog_accel": 900.0, "flex_gain": 3.0, "flex_cap": 60.0, "cam_every": 6,
+        "speed_base": 25.0, "speed_bicep": 45.0, "speed_forearm": 45.0,
+        "speed_wrist": 20.0, "speed_tilt": 60.0}
 JOG_KICK = C.JOG_KICK
 JOG_MAX = 60
 JOG_FAST = 20       # above this the joint counts as already moving

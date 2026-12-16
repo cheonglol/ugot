@@ -15,14 +15,6 @@
   let vol = 85
   function setVol() { post('/volume?v=' + vol) }
 
-  // Sensitivity: one multiplier over every joint's base speed, held on the
-  // server so the keyboard, the buttons and the tools all feel the same.
-  $: scale = Math.round(($cfg?.speed_scale ?? 1) * 100)
-  let scaleDraft = null
-  function setScale(v) {
-    scaleDraft = v
-    post('/tune?speed_scale=' + (v / 100)).then(loadConfig)
-  }
   const BUILD = '__BUILD__'
 
   // The camera is an MJPEG stream: one long response. If it breaks, the <img>
@@ -88,16 +80,6 @@
       <button on:click={() => post('/battery').then(r => heard = 'battery ' + r?.level + '%')}>battery</button>
       <button on:click={() => post('/listen')}>listen</button>
       <span class="k">{heard}</span>
-    </div>
-    <div class="row">
-      <span class="k">sensitivity</span>
-      <input type="range" min="30" max="200" step="5"
-        value={scaleDraft ?? scale}
-        on:input={e => { scaleDraft = +e.currentTarget.value }}
-        on:change={e => setScale(+e.currentTarget.value)}
-        style="flex:0 1 150px">
-      <span class="k">{scaleDraft ?? scale}%</span>
-      <button on:click={() => { scaleDraft = null; setScale(100) }} title="back to 100%">reset</button>
     </div>
     <div class="logbox">
       <div class="ptitle">log</div>

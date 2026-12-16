@@ -305,9 +305,7 @@ class H(BaseHTTPRequestHandler):
                     "tilt": [C.J_TILT_L, C.J_TILT_R],
                     "servo_min": C.SERVO_MIN, "servo_max": C.SERVO_MAX,
                     "tilt_travel": getattr(C, "TILT_TRAVEL", 52),
-                    "speeds": {r: max(10, min(100, int(round(v * TUNE["speed_scale"]))))
-                               for r, v in BASE_SPEED.items()},
-                    "speed_scale": TUNE["speed_scale"],
+                    "speeds": {r: int(round(TUNE["speed_" + r])) for r in BASE_SPEED},
                     "offsets": dict(offsets),
                     "deadzone": dict(deadzone),
                     "threshold": roll_guard.get("max"),
@@ -345,7 +343,7 @@ class H(BaseHTTPRequestHandler):
         elif u.path == "/armjog":
             stop = (q.get("stop") or ["0"])[0] == "1"
             # the lift follows the same strength slider as the single joints
-            base = BASE_SPEED["bicep"] * TUNE["speed_scale"]
+            base = TUNE["speed_bicep"]
             try:
                 s = max(10.0, min(60.0, float(q.get("s", [str(base)])[0])))
             except ValueError:
@@ -372,12 +370,14 @@ class H(BaseHTTPRequestHandler):
         elif u.path == "/tune":
             changed = {}
             with lock:
-                for k in ("jog_accel", "flex_gain", "flex_cap", "cam_every", "speed_scale"):
+                for k in ("jog_accel", "flex_gain", "flex_cap", "cam_every",
+                          "speed_base", "speed_bicep", "speed_forearm",
+                          "speed_wrist", "speed_tilt"):
                     if k in q:
                         try:
                             val = float(q[k][0])
-                            if k == "speed_scale":
-                                val = max(0.3, min(2.0, val))
+                            if k.startswith("speed_"):
+                                val = max(10.0, min(100.0, val))
                             TUNE[k] = val
                             changed[k] = TUNE[k]
                         except ValueError:
@@ -619,7 +619,7 @@ class H(BaseHTTPRequestHandler):
                 return
             # 20 was too weak to move these arms: measured 1 deg in 250 ms at 20,
             # 0 at 40, 4 at 60. The chassis needs them strong enough to lift it.
-            tilt_sp = max(10, min(100, int(round(BASE_SPEED["tilt"] * TUNE["speed_scale"]))))
+            tilt_sp = max(10, min(100, int(round(TUNE["speed_tilt"]))))
             sp = {21: -tilt_sp, 51: tilt_sp} if raise_up else {21: tilt_sp, 51: -tilt_sp}
             with lock:
                 tstep.update(until=time.time() + 0.25, sp=sp)

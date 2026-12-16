@@ -69,3 +69,4 @@ canvas { width:100%; display:block; background:var(--panel); border-radius:6px }
 .mfill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--primary, #4a90d9); opacity: .9; transition: width 60ms linear; }
 .mcap { position: absolute; left: 0; top: 0; bottom: 0; border-right: 1px solid var(--muted-foreground, #777); opacity: .5; }
 .mval { text-align: right; font-size: .82em; font-variant-numeric: tabular-nums; }
+.mval.live { color: var(--primary, #6aa9ff); font-weight: 600; }
