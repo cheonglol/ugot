@@ -517,13 +517,21 @@ def _poller_session():
             # one tilt pulse, if a key asked for it (the hold loop is off)
             with lock:
                 tp = dict(tstep)
-            if tp["sp"] and time.time() < tp["until"]:
-                if not tp.get("unlocked"):
-                    act.unlock(TILT_JOINTS)
+            if tp["sp"]:
+                if time.time() < tp["until"]:
+                    if not tp.get("unlocked"):
+                        act.unlock(TILT_JOINTS)
+                        with lock:
+                            tstep["unlocked"] = True
+                    for j, s in tp["sp"].items():
+                        act.servo(int(j), int(s))
+                else:
+                    # the intent outlives the pulse by its 0.3 s TTL; cancel it or
+                    # a 100 ms press drives for 300 ms (measured: 47 deg in a pulse)
+                    for j in tp["sp"]:
+                        act.servo(int(j), 0)
                     with lock:
-                        tstep["unlocked"] = True
-                for j, s in tp["sp"].items():
-                    act.servo(int(j), int(s))
+                        tstep.update(sp={}, unlocked=False)
 
             # what the robot actually holds in its audio folder, every 10 s
             if _apb is not None and time.time() - robot_audio["t"] > 10.0:

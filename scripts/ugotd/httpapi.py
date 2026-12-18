@@ -610,10 +610,12 @@ class H(BaseHTTPRequestHandler):
             if not raise_up and arm21 >= 55.0:
                 self._send(409, json.dumps({"error": "cannot lower", "arm21": arm21}).encode())
                 return
-            sp_t = max(10, min(100, int(round(TUNE["speed_tilt"]))))
+            # measured: 250 ms at speed 60 moved the arms 47 deg and rolled the
+            # body 26 deg from one press. Shorter and slower: 100 ms at halved speed.
+            sp_t = max(10, min(60, int(round(TUNE["speed_tilt"] * 0.6))))
             sp = {21: -sp_t, 51: sp_t} if raise_up else {21: sp_t, 51: -sp_t}
             with lock:
-                tstep.update(until=time.time() + 0.25, sp=sp, unlocked=False,
+                tstep.update(until=time.time() + 0.10, sp=sp, unlocked=False,
                              target=None, sym0=None)
                 tiltroll["to"] = None
                 grab["targets"] = None
