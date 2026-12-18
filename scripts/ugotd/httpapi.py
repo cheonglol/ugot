@@ -583,32 +583,45 @@ class H(BaseHTTPRequestHandler):
                 state = dict(level)
             self._send(200, json.dumps(state).encode())
         elif u.path == "/tiltstep":
-            # [ and ] move a roll set point; the machine keeps itself on it.
+            # One press, one 250 ms pulse. No target, no loop: the closed-loop
+            # hold hunted because the body rocks and the gyro shows it.
             try:
-                d = max(-3.0, min(3.0, float(q.get("d", ["1.5"])[0])))
+                d = float(q.get("d", ["1.5"])[0])
             except ValueError:
                 d = 1.5
+            raise_up = d > 0
             with lock:
                 roll_now = None
+                arm21 = None
                 for row in reversed(buf):
                     if row.get("roll") is not None:
                         roll_now = row["roll"]
+                    if row.get("s21") is not None:
+                        arm21 = row["s21"]
+                    if roll_now is not None and arm21 is not None:
                         break
-                base = tstep["target"] if tstep["target"] is not None else (roll_now or 0.0)
-                tgt = max(-8.0, min(8.0, base + d))     # a slight tilt, never a flip
-                tstep.update(target=tgt, until=0.0, sp={}, check_at=0.0, unlocked=False, sym0=None)
+            if roll_now is None or arm21 is None:
+                self._send(503, b'{"error":"no attitude yet"}')
+                return
+            if raise_up and (roll_now > 18.0 or arm21 <= -55.0):
+                self._send(409, json.dumps({"error": "cannot raise", "roll": roll_now,
+                                            "arm21": arm21}).encode())
+                return
+            if not raise_up and arm21 >= 55.0:
+                self._send(409, json.dumps({"error": "cannot lower", "arm21": arm21}).encode())
+                return
+            sp_t = max(10, min(100, int(round(TUNE["speed_tilt"]))))
+            sp = {21: -sp_t, 51: sp_t} if raise_up else {21: sp_t, 51: -sp_t}
+            with lock:
+                tstep.update(until=time.time() + 0.25, sp=sp, unlocked=False,
+                             target=None, sym0=None)
                 tiltroll["to"] = None
                 grab["targets"] = None
                 flex["targets"] = None
                 nudge.pop(21, None)
                 nudge.pop(51, None)
-            try:
-                with open(TILT_TARGET_FILE, "w") as fh:
-                    json.dump({"roll": tgt, "set": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}, fh)
-            except Exception as e:
-                log("tilt target save failed: %s" % str(e)[:50])
-            self._send(200, json.dumps({"target": round(tgt, 2), "roll": roll_now,
-                                        "dir": "up" if d > 0 else "down"}).encode())
+            self._send(200, json.dumps({"pulse": "up" if raise_up else "down",
+                                        "roll": roll_now}).encode())
         elif u.path == "/tiltclear":
             with lock:
                 tstep.update(target=None, until=0.0, sp={}, check_at=0.0)

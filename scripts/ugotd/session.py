@@ -461,7 +461,11 @@ def _poller_session():
                 _th_moving = ((time.time() - drive["t"] <= DEADMAN and (drive["l"] or drive["r"]))
                               or bool(held) or bool(nudge)
                               or any(d.get("target") for d in jog.values()))
-            if ts["target"] is not None and not _th_moving:
+            # The closed-loop tilt hold is OFF. Measured twice: it hunts (roll
+            # 0.5 -> 7.1 -> 1.0 around a 1.5 deg target) because the body rocks
+            # and the gyro has no damping to see it. [ and ] are one pulse per
+            # press again, below, through the tstep pulse path.
+            if False and ts["target"] is not None and not _th_moving:
                 # The pair must move as a mirror: raising lowers 21 and raises 51,
                 # so s21 + s51 stays put. If one arm runs and the other does not,
                 # the sum walks away - that is the single-arm swing that threw the
@@ -482,14 +486,17 @@ def _poller_session():
                 if roll_now is not None and sen.fresh("roll") and ts["target"] is not None:
                     now_t = time.time()
                     dt = max(0.02, min(0.5, now_t - (ts["t"] or now_t)))
-                    rs = roll_now if ts["roll_s"] is None else ts["roll_s"] + 0.35 * (roll_now - ts["roll_s"])
+                    rs = roll_now if ts["roll_s"] is None else ts["roll_s"] + 0.12 * (roll_now - ts["roll_s"])
                     err = ts["target"] - rs
                     de = (err - ts["last_err"]) / dt if ts["t"] else 0.0
-                    u = 3.0 * err + 5.0 * de
-                    u = max(-55.0, min(55.0, u))
-                    du = max(-40.0 * dt, min(40.0 * dt, u - ts["out"]))
+                    # tuned down hard: 3.0/5.0 with alpha 0.35 hunted +-5 deg around
+                    # a 5 deg target because the plant (servo + body) lags the
+                    # reading. Slow loop: more smoothing, small gains, slow slew.
+                    u = 1.0 * err + 1.5 * de
+                    u = max(-30.0, min(30.0, u))
+                    du = max(-12.0 * dt, min(12.0 * dt, u - ts["out"]))
                     out = ts["out"] + du
-                    if abs(err) < 0.8:
+                    if abs(err) < 2.0:
                         out = 0.0
                     # guards: never raise a tilted body; never push an arm past travel
                     arm21 = rec.get("s21")
@@ -506,6 +513,17 @@ def _poller_session():
                                 tstep["unlocked"] = True
                         act.servo(21, int(round(-out)))
                         act.servo(51, int(round(out)))
+
+            # one tilt pulse, if a key asked for it (the hold loop is off)
+            with lock:
+                tp = dict(tstep)
+            if tp["sp"] and time.time() < tp["until"]:
+                if not tp.get("unlocked"):
+                    act.unlock(TILT_JOINTS)
+                    with lock:
+                        tstep["unlocked"] = True
+                for j, s in tp["sp"].items():
+                    act.servo(int(j), int(s))
 
             # what the robot actually holds in its audio folder, every 10 s
             if _apb is not None and time.time() - robot_audio["t"] > 10.0:
